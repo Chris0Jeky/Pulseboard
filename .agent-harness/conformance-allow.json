@@ -4,7 +4,7 @@
       "rule": "merge-route",
       "path": ".github/workflows/sync-sites.yml",
       "match": "gh pr merge \"$NUMBER\" --repo \"$REPO\" --merge --match-head-commit \"$HEAD\"",
-      "reason": "Bot merge of Pulseboard-generated SDK sync PRs on each site (owner decision 2026-09-27, HUMAN_TODO q-29). It runs on a GitHub Actions runner, where ~/.claude/tools/estate_merge.py does not exist. It keeps that tool's guarantees: it merges only when the site's own check passed, after a three-minute aging floor and with every run and check on the PR green. It pins the merge to the exact head, makes a merge commit and confines the diff to generated files. A failing site check leaves the PR open as [needs a person].",
+      "reason": "Bot merge of Pulseboard-generated SDK sync PRs on each site (owner decision 2026-09-27, HUMAN_TODO q-29). It runs on a GitHub Actions runner, where ~/.claude/tools/estate_merge.py does not exist. It keeps that tool's core guarantees: it merges only when the site's own check passed in the prepare job, after a three-minute aging floor, with every workflow run on the head succeeded or skipped and every check the PR reports passing. A site with no CI of its own merges on that prepare-job check alone, and only on an unreplayed head. It pins the merge to the exact head, makes a merge commit and confines the diff to generated files. A failing site check leaves the PR open as [needs a person].",
       "decided": "2026-12-18"
     }
   ]
