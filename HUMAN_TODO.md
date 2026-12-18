@@ -72,3 +72,11 @@ The encrypted operator read token is stored at `%LOCALAPPDATA%/Pulseboard/read-t
 Tracked debt that needs no owner input: #19 (the remaining query-budget and rollback evidence), #32 (SDK
 delivery follow-ups from the Alibi pilot) and the post-merge issues on the Desk delivery order (#18, #20–#24,
 #35). #13, #14 and #33 closed on 2026-09-22; #43 closed on 2026-09-26 (unattended cron ticks confirmed from D1).
+
+## Owner inbox
+
+Generated from the agent-hq decision inbox, the only source for these items. Answer in the estate cockpit or in chat; agents regenerate the list with `py -3 scripts/decisions.py render --write <this file> --repo <id>` in agent-hq, never by hand.
+
+<!-- owner-inbox:begin (generated from agent-hq decisions; do not edit) -->
+No open owner decisions in the agent-hq inbox for this repository.
+<!-- owner-inbox:end -->
