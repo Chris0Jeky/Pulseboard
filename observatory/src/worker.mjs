@@ -162,7 +162,8 @@ export async function handle(request, env) {
       return json({ ready: admission.valid, schema, collection, statistics, product, voices, probes: probeConfiguration(env) }, admission.valid ? 200 : 503);
     }
     if (url.pathname === '/v1/summary' && request.method === 'GET') {
-      if (!await authorized(request, env.READ_TOKEN)) return json({ error: 'unauthorized' }, 401);
+      // SUMMARY_READ_TOKEN opens this route and no other: a narrow key for the estate console (docs/HOSTING.md).
+      if (!await authorized(request, env.READ_TOKEN) && !await authorized(request, env.SUMMARY_READ_TOKEN)) return json({ error: 'unauthorized' }, 401);
       return json(await summary(env.DB, Date.now(), collectionAdmission(env)));
     }
     if (url.pathname === '/v1/portfolio' && request.method === 'GET') {

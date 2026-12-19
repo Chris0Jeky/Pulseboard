@@ -103,6 +103,17 @@ test('summary requires a sufficiently long bearer secret', withDB(async DB => {
   assert.equal((await handle(req('wrong'), env(DB))).status, 401);
   assert.equal((await handle(req('tiny'), { DB, READ_TOKEN: 'tiny' })).status, 401);
 }));
+test('SUMMARY_READ_TOKEN opens the summary and no other read', withDB(async DB => {
+  const narrow = 's'.repeat(40), both = { ...env(DB), SUMMARY_READ_TOKEN: narrow };
+  const read = (path, token, e = both) => handle(new Request('https://x.test' + path, { headers: { Authorization: 'Bearer ' + token } }), e);
+  assert.equal((await read('/v1/summary', narrow)).status, 200);
+  assert.equal((await read('/v1/summary', both.READ_TOKEN)).status, 200);
+  for (const path of ['/v1/portfolio', '/v1/statistics/alibi', '/v1/product/alibi', '/v1/product/alibi/events', '/v1/voices/alibi', '/v1/github-evidence?project=alibi', '/v1/watch/snapshot'])
+    assert.notEqual((await read(path, narrow)).status, 200, path);
+  assert.equal((await read('/v1/portfolio', narrow)).status, 401);
+  assert.equal((await read('/v1/summary', narrow, env(DB))).status, 401);
+  assert.equal((await read('/v1/summary', 'tiny', { ...env(DB), SUMMARY_READ_TOKEN: 'tiny' })).status, 401);
+}));
 test('funnel counts ordered sessions, not ratios of independent event totals', withDB(async DB => {
   const session = crypto.randomUUID();
   await handle(request([event({ session, seq: 1, event: 'action.completed' }), event({ session, seq: 2, event: 'action.requested' })]), env(DB));
