@@ -197,6 +197,13 @@ the run summary names the new version.
   roll back with `npx wrangler rollback` (see the rollback limits in the usage plan v2 receipt below).
 - Admission lists in `wrangler.jsonc` still change only by owner decision; the workflow deploys whatever `main` holds.
 
+## Summary token: a narrow key for the estate console
+
+`SUMMARY_READ_TOKEN` is an optional Worker secret of at least 32 characters. It opens `GET /v1/summary` and nothing
+else; every other read still needs `READ_TOKEN`. The owner sets it under the Worker's Variables and Secrets and stores it
+with claude-config's `agent_keys.py accept console-pulseboard-read`, which keeps it in the Windows vault for 90 days.
+Deleting the secret revokes it. Without the secret nothing changes.
+
 ## Read token: rotate, copy, recover
 
 The read token is the password to the hosted Desk's private data. The owner lets agents rotate it
