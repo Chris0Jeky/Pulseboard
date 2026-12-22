@@ -107,6 +107,9 @@ watch(
       const feedId = props.feedIds[0]
       if (!feedId) return
 
+      // Nothing of the previous feed may stay on screen.
+      error.value = null
+      dataPoints.value = []
       const latest = liveDataStore.getLatest(feedId)
       if (latest && applyMissingPayload(latest.payload)) return
       const history = liveDataStore.getHistory(feedId)

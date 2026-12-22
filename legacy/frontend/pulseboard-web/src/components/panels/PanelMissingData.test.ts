@@ -109,6 +109,18 @@ describe('panels with an explicitly missing feed', () => {
     })
   }
 
+  it('drops the old feed\'s error and points when the panel moves to another feed', async () => {
+    const panel = show(PanelTimeseries)
+    store.applyFeedUpdate({ feed_id: 'feed-2', ts: '2026-01-01T00:00:00.000Z', payload: { value: 7 } })
+    await publish({ value: 100 })
+    await publish({ status: 'missing', error: 'Unavailable' })
+    await panel.setProps({ feedIds: ['feed-2'] })
+    expect(panel.text()).not.toContain('Unavailable')
+    expect(panel.findComponent({ name: 'VChart' }).props('option').series[0].data).toEqual([7])
+    await panel.setProps({ feedIds: ['feed-3'] })
+    expect(panel.findComponent({ name: 'VChart' }).props('option').series[0].data).toEqual([])
+  })
+
   for (const [name, component] of [['stat', PanelStat], ['time-series', PanelTimeseries]] as const) {
     it(`shows No data for a ${name} missing event without usable error text`, async () => {
       const panel = show(component)
