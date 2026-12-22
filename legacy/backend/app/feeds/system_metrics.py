@@ -47,7 +47,8 @@ class SystemMetricsFeed(BaseFeed):
         # Optional: Network stats
         if self.config.get("include_network", False):
             net = psutil.net_io_counters()
-            payload["net_bytes_sent"] = net.bytes_sent
-            payload["net_bytes_recv"] = net.bytes_recv
+            if net is not None:  # psutil returns None on a machine with no network interface
+                payload["net_bytes_sent"] = net.bytes_sent
+                payload["net_bytes_recv"] = net.bytes_recv
 
         return payload
