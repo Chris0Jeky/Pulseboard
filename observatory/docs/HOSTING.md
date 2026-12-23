@@ -327,8 +327,9 @@ A lost token is not a problem: rotate again.
   no change; confirming the first unattended tick once the incident resolves is tracked as an agent
   follow-up. Until then the Desk shows every probe as `unknown` or `stale` and the GitHub canary is the
   only unattended monitor. **Superseded 2026-09-26:** unattended ticks run (receipt below, #43 closed).
-- `.github/workflows/collector-canary.yml` checks `/healthz`, `/readyz` and the closed
-  `/v1/portfolio` from GitHub's runners at :07 and :37 each hour; a red run is the only
+- `.github/workflows/collector-canary.yml` checks `/healthz`, `/readyz`, the closed
+  `/v1/portfolio` and the Desk page's security headers from GitHub's runners at :07 and :37 each
+  hour; a red run is the only
   out-of-band signal today.
 
 ## Activation 2026-09-10: Alibi pilot
