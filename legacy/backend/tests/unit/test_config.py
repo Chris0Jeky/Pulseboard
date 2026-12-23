@@ -64,3 +64,24 @@ def test_cors_origins_comma_separated():
     settings = Settings(cors_origins="http://example.com, http://test.com")
 
     assert settings.cors_origins == ["http://example.com", "http://test.com"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "hosts"),
+    [
+        ("", []),
+        ("API.example.com., 10.0.0.0/24 ,::1", ["api.example.com", "10.0.0.0/24", "::1"]),
+        ('["a.example"]', ["a.example"]),
+    ],
+)
+def test_http_feed_allowed_hosts_from_environment(monkeypatch, raw, hosts):
+    """Docker passes an empty string when nothing is listed."""
+    monkeypatch.setenv("HTTP_FEED_ALLOWED_HOSTS", raw)
+    assert Settings(_env_file=None).http_feed_allowed_hosts == hosts
+
+
+@pytest.mark.parametrize("raw", ["*", "https://a.example", "a.example:80", "*.a.example"])
+def test_http_feed_allowed_hosts_refuses_entries_that_cannot_match(raw):
+    """A silent typo would look like a broken feed."""
+    with pytest.raises(ValueError, match="without scheme, port or wildcard"):
+        Settings(http_feed_allowed_hosts=raw)

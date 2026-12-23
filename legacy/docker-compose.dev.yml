@@ -20,6 +20,7 @@ services:
       - LOG_LEVEL=debug
       - DATABASE_PATH=/app/data/pulseboard.db
       - CORS_ORIGINS=*
+      - HTTP_FEED_ALLOWED_HOSTS=${HTTP_FEED_ALLOWED_HOSTS:-}
       - RELOAD=true
     volumes:
       # Mount source code for hot reload

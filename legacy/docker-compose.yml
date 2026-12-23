@@ -15,6 +15,7 @@ services:
       - LOG_LEVEL=info
       - DATABASE_PATH=/app/data/pulseboard.db
       - CORS_ORIGINS=http://localhost,http://localhost:80,http://frontend
+      - HTTP_FEED_ALLOWED_HOSTS=${HTTP_FEED_ALLOWED_HOSTS:-}
     volumes:
       # Persist database
       - backend-data:/app/data
