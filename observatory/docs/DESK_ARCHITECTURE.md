@@ -279,8 +279,11 @@ explicit `PORT`. It generates an ephemeral read token unless one is configured.
 Nothing activates collection by opening the desk. Local startup does not schedule
 external probes. The original rollout gates still apply before hosted use.
 
-The Worker and local runner share a static asset allowlist. Files are not derived
-from arbitrary paths. The static surface has a self-only CSP, no inline-script
+The local runner serves only the files listed in `src/assets.mjs`; paths are never turned into file
+names. Hosted, Cloudflare answers every file in `public/` before the Worker runs, so loading the page
+costs nothing from the daily Worker allowance (#213). `public/_headers` sets the headers there. A test
+keeps them equal to the Worker's own, and fails when a file in `public/` is neither listed nor named in
+`public/.assetsignore`. The static surface has a self-only CSP, no inline-script
 permission, no framing, no referrer, no storage cache and no third-party fonts.
 The next UI slice uses these routes; the existing dashboard remains compatible.
 

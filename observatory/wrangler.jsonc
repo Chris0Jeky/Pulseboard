@@ -3,7 +3,9 @@
   "main": "src/entry.mjs",
   "compatibility_date": "2026-09-01",
   "workers_dev": true,
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  // Files in public/ are answered without running the Worker, so they cost nothing from its daily request allowance
+  // (#213). Their security headers come from public/_headers. Every other path still reaches the Worker.
+  "assets": { "directory": "./public", "binding": "ASSETS" },
   // COLLECT_PROJECTS lists the registered ids that may be admitted while COLLECT_ENABLED is true (owner decision per host).
   // Alibi's separate aggregate route is admitted only after its reviewed browser notice and transport are ready.
   // COLLECT_PRODUCT_PROJECTS admits /v1/product/<id> (USAGE_PLAN.md section 2); it lists the hosts whose SDK v3 install has shipped (USAGE_PLAN.md, #105).

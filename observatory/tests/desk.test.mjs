@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { openDatabase } from '../src/sqlite.mjs';
 import { readPortfolio } from '../src/portfolio.mjs';
 import { handle } from '../src/worker.mjs';
+import { assets } from '../src/assets.mjs';
 import { makeDemo } from '../public/desk-demo.mjs';
 import { DAY, buildSignals, compareReleases, fraction, wilson, monitorState, reviewState, makeBrief, makeHandoff } from '../public/desk-model.mjs';
 const now = Date.UTC(2026, 8, 10, 12);
@@ -173,6 +174,20 @@ test('new static assets carry CSP; traversal is not routed to the asset binding'
   assert.ok(!r.headers.get('content-security-policy').includes('unsafe-inline'));
   assert.equal((await handle(new Request('https://desk.test/secret.env'), env)).status, 404); assert.equal(calls, 1);
   assert.equal(await (await handle(new Request('https://desk.test/', { method: 'HEAD' }), env)).text(), '');
+});
+test('hosted files skip the Worker, so public/_headers repeats its headers and public/ holds only listed files', async () => {
+  const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+  assert.doesNotMatch(read('wrangler.jsonc'), /"run_worker_first"/, 'files would count against the daily Worker allowance again');
+  const [rule, ...lines] = read('public/_headers').trimEnd().split(/\r?\n/);
+  assert.equal(rule, '/*');
+  const hosted = Object.fromEntries(lines.map(line => { const [, name, value] = /^  ([\w-]+): (.+)$/.exec(line); return [name.toLowerCase(), value]; }));
+  const local = await handle(new Request('https://desk.test/'), { ASSETS: { fetch: async () => new Response(null) } });
+  assert.deepEqual(hosted, Object.fromEntries(local.headers));
+  // Cloudflare serves whatever is in public/, so a file the Desk does not list must be named in .assetsignore.
+  const ignored = read('public/.assetsignore').split(/\r?\n/).filter(line => line && !line.startsWith('#'));
+  const files = readdirSync(new URL('../public/', import.meta.url), { recursive: true }).map(name => name.replaceAll('\\', '/'))
+    .filter(name => name.includes('.') && name !== '.assetsignore').sort();
+  assert.deepEqual(files, [...new Set([...assets.values()].map(([file]) => file)), ...ignored].sort());
 });
 test('a future-dated probe row is published as stale, not as current health', async t => {
   const db = database(t), env = { DB: db, READ_TOKEN: 'x'.repeat(32), COLLECT_ENABLED: 'false' };
