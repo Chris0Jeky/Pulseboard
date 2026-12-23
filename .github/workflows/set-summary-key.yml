@@ -10,10 +10,16 @@ concurrency:
   cancel-in-progress: false
 jobs:
   set:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Main only
+        # In the shell, because GitHub's own == ignores case and would let a branch named Main through.
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo '::error title=Not main::This workflow runs on main only. The Worker is unchanged.'
+            exit 1
+          fi
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
