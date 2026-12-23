@@ -4,7 +4,7 @@ import { makeDemo, makeGithubDemo, makeProductDemo, makeProductEventsDemo, SCENA
 import { BRIDGE_MAX_BYTES, parseBridge, makePublicPulse, readLimitedJson, assertPortfolio } from './desk-bridge.mjs';
 import { READ_TIMEOUT_MS, requestPortfolio } from './desk-network.mjs';
 import { operationReading, operationPanel } from './desk-operations.mjs';
-import { requestStatistics, assertStatistics, usageReading, usageQuestions, makeStatisticsDemo, foldTop, hourSeries, STATISTICS_MAX_BYTES, USAGE_WINDOWS } from './desk-usage.mjs';
+import { requestActivity, assertActivity, activityReading, activityDays, makeActivityDemo, requestStatistics, assertStatistics, usageReading, usageQuestions, makeStatisticsDemo, foldTop, hourSeries, STATISTICS_MAX_BYTES, USAGE_WINDOWS } from './desk-usage.mjs';
 import { requestProduct, requestProductEvents, assertProduct, assertProductEvents, propertyBreakdown, vitalRating, errorCoverage, PRODUCT_MAX_BYTES, PRODUCT_EVENTS_MAX_BYTES, PRODUCT_EVENTS_LIMIT } from './desk-product.mjs';
 import { productPanel } from './products/index.mjs';
 import { requestVoices, assertVoices, makeVoicesDemo, voiceKindCounts, voiceContent, VOICE_KINDS, VOICE_CONTENT_NAMES, VOICES_MAX_BYTES } from './desk-voices.mjs';
@@ -13,9 +13,11 @@ import { assertGithubEvidence, deploymentLeads, pinInvestigation, makeReleaseNot
 const $ = selector => document.querySelector(selector);
 /** One visible-tab poll interval, named once: it sets the collector read multiplier documented in docs/ENGINEERING.md. */
 const REFRESH_MS = 30_000;
+/** The Overview is the page left open all day, so its counts are re-read less often than its site checks; Refresh reads both at once. */
+const ACTIVITY_MS = 5 * 60_000;
 const state = { snapshot: null, token: '', days: 7, scenario: 'release', phase: 1, query: '', sort: 'attention',
   view: 'overview', reviewed: false, reviews: {}, releaseProject: '', baseline: '', candidate: '',
-  stale: false, busy: false, epoch: 0, controller: null, timer: null, export: null, error: '', imported: {}, pendingImport: null, publicSelection: [], github: {}, pin: null, usage: null, product: null, voices: null, errors: { usage: '', product: '', voices: '' }, reads: { usage: null, product: null, voices: null }, usageProject: 'alibi', usageDays: 7,
+  stale: false, busy: false, epoch: 0, controller: null, timer: null, export: null, error: '', imported: {}, pendingImport: null, publicSelection: [], github: {}, pin: null, activity: null, activityAt: 0, usage: null, product: null, voices: null, errors: { activity: '', usage: '', product: '', voices: '' }, reads: { activity: null, usage: null, product: null, voices: null }, usageProject: 'alibi', usageDays: 7,
   explorer: null, explorerName: '', plugin: null, guideClosed: {}, voiceKind: 'all', content: null, notice: '' };
 const views = {
   overview: ['Overview', 'Every site at a glance: which are up, how busy they are, and what needs you.'],
@@ -31,8 +33,9 @@ const guides = {
   overview: ['The four cards sum up every site over the time window picked above.',
     'What needs you lists the most important alerts. The Alerts page has all of them.',
     'Status is the 15-minute site check: it passes when the page loads with its expected content, and flips only after 2 passes or 3 failures in a row.',
-    'Events, sessions and success rate on this page come from detailed session events, which only the Alibi pilot sends. Usage and Product cover every site.',
-    'Every number counts events or browser tabs. None identifies a person.'],
+    'Page views and Main action are counts from browsers that allow the Counts category. Main action is the most frequent named step on that site, such as puzzle.started.',
+    'A site with no counts is not proof of no visitors: they may have declined, or its reporting may be broken.',
+    'Every number counts events, never people.'],
   signals: ['Each alert comes from a fixed rule, such as a failed site check. Nothing is guessed.',
     'See evidence shows the exact numbers behind an alert.',
     'Review hides an alert on this browser for 7 days; Snooze hides it for an hour. It comes back sooner if the numbers change.',
@@ -178,74 +181,67 @@ function signalDetail(signal, evidenceSnapshot = state.snapshot, evidenceStale =
   showDialog('#detail-dialog');
   $('#detail-title').tabIndex = -1; $('#detail-title').focus();
 }
-function chart(projects, mini = false) {
-  const { start, end } = state.snapshot.window;
-  const days = Array.from({ length: Math.ceil(end / DAY) - Math.floor(start / DAY) }, (_, i) => Math.floor(start / DAY) + i);
-  const totals = days.map(day => sum(projects, p => p.daily.find(d => d.day === day)?.n || 0));
-  if (mini) {
-    const max = Math.max(1, ...totals), points = totals.map((n, i) => `${i * 88 / Math.max(1, days.length - 1)},${22 - n / max * 19}`).join(' ');
-    return svg('svg', { viewBox: '0 0 90 25', class: 'spark', role: 'img', 'aria-label': `Admitted events by UTC day: ${totals.join(', ')}` }, svg('polyline', { points, class: 'spark-line' }));
-  }
-  const max = Math.max(1, ...totals), width = 680, left = Math.max(38, 12 + 7 * count(max).length), right = 8, plot = width - left - right;
-  const image = svg('svg', { viewBox: `0 0 ${width} 190`, class: 'chart', role: 'img', 'aria-label': `Admitted event counts by UTC day. ${sum(totals)} events. The first and last calendar days can be partial.` });
-  for (const ratio of [0, 0.5, 1]) {
-    const y = 148 - ratio * 126;
-    image.append(svg('line', { x1: left, x2: width - right, y1: y, y2: y, class: 'chart-grid' }), svg('text', { x: left - 7, y: y + 4, 'text-anchor': 'end', class: 'chart-text' }, count(Math.round(max * ratio))));
-  }
-  totals.forEach((n, i) => {
-    const x = left + i * plot / days.length + 5, height = n / max * 126;
-    image.append(svg('rect', { x, y: 148 - height, width: Math.max(1, plot / days.length - 10), height, rx: 2, class: 'chart-bar' }, svg('title', {}, `${new Date(days[i] * DAY).toISOString().slice(0, 10)}: ${count(n)} admitted events`)));
-    if (days.length <= 9 || i % 2 === 0) image.append(svg('text', { x: x + (plot / days.length - 10) / 2, y: 175, 'text-anchor': 'middle', class: 'chart-text' }, new Date(days[i] * DAY).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })));
-  });
-  return e('div', {}, image, e('div', { class: 'chart-caption' }, e('span', { class: 'chart-legend' }, 'Session events, all sites'), e('span', {}, 'UTC days; the first and last can be partial')),
-    e('details', { class: 'chart-data' }, e('summary', {}, 'Inspect daily counts'), table(['UTC date', 'Admitted events'], days.map((day, i) => [new Date(day * DAY).toISOString().slice(0, 10), count(totals[i])]))));
+function spark(values) {
+  const max = Math.max(1, ...values), points = values.map((n, i) => `${i * 88 / Math.max(1, values.length - 1)},${22 - n / max * 19}`).join(' ');
+  return svg('svg', { viewBox: '0 0 90 25', class: 'spark', role: 'img', 'aria-label': `Page views by UTC day: ${values.join(', ')}` }, svg('polyline', { points, class: 'spark-line' }));
 }
 function projectTable() {
   const ss = signalSet();
   const priority = p => sum(ss.filter(s => s.project === p.id), s => s.severity === 'critical' ? 100 : s.severity === 'warning' ? 10 : 1);
+  const a = activityNow(), reads = new Map(state.snapshot.projects.map(p => [p.id, a && activityReading(a, p.id)])), viewsOf = p => reads.get(p.id)?.pageViews ?? -1;
+  const lastCount = (p, r) => !p.collectionEligible ? 'Nothing collected, by design' : !r ? state.errors.activity ? 'Counts unavailable' : 'Reading counts…'
+    : r.lastDay ? `Last count ${r.lastDay === a.window.endDay ? 'today' : r.lastDay}` : r.admitted ? 'No counts in this window' : 'Counts not admitted';
   const projects = state.snapshot.projects.filter(matches).sort((a, b) => state.sort === 'name' ? a.label.localeCompare(b.label)
-    : state.sort === 'events' ? b.totals.events - a.totals.events || a.label.localeCompare(b.label)
+    : state.sort === 'events' ? viewsOf(b) - viewsOf(a) || a.label.localeCompare(b.label)
       : priority(b) - priority(a) || a.label.localeCompare(b.label));
   const headerButton = (text, sort) => button(text + (state.sort === sort ? ' ↓' : ''), () => { state.sort = sort; render(); });
   const content = e('table', {}, e('thead', {}, e('tr', {},
     e('th', { scope: 'col', 'aria-sort': state.sort === 'name' ? 'ascending' : 'none' }, headerButton('Site', 'name')),
     e('th', { scope: 'col', 'aria-sort': state.sort === 'attention' ? 'descending' : 'none' }, headerButton('Status', 'attention')),
-    e('th', { scope: 'col', class: 'right', 'aria-sort': state.sort === 'events' ? 'descending' : 'none' }, headerButton('Events', 'events')),
-    e('th', { scope: 'col', class: 'right' }, 'Sessions'), e('th', { scope: 'col', class: 'right' }, 'Success rate'), e('th', { scope: 'col', class: 'right' }, 'Daily budget used'))),
-    e('tbody', {}, projects.map(p => e('tr', {},
-      e('td', {}, e('div', { class: 'project-name' }, e('span', { class: 'project-glyph', 'aria-hidden': true }, p.label.slice(0, 2).toUpperCase()), e('div', {}, button(p.label, () => projectDetail(p)), e('small', {}, p.probeExpected ? `Last event ${relative(p.totals.last).toLowerCase()}` : 'Not checked from outside, by design')))),
-      e('td', {}, chip(p), e('div', { class: 'tiny muted' }, p.collectionEligible ? (p.collectionAdmitted ? 'Session events on' : 'Session events off (see Usage)') : 'Nothing collected, by design')), e('td', { class: 'right mono' }, count(p.totals.events), chart([p], true)),
-      e('td', { class: 'right mono' }, count(p.totals.sessions)),
-      e('td', { class: 'right' }, e('span', { class: 'mono' }, percent(fraction(p.totals.completed, p.totals.completed + p.totals.failed).value)), e('div', { class: 'tiny muted' }, `of ${count(p.totals.completed + p.totals.failed)} finished or failed`)),
+    e('th', { scope: 'col', class: 'right', 'aria-sort': state.sort === 'events' ? 'descending' : 'none' }, headerButton('Page views', 'events')),
+    e('th', { scope: 'col', class: 'right' }, 'Main action'), e('th', { scope: 'col', class: 'right' }, 'Daily budget used'))),
+    e('tbody', {}, projects.map(p => [p, reads.get(p.id)]).map(([p, r]) => e('tr', {},
+      e('td', {}, e('div', { class: 'project-name' }, e('span', { class: 'project-glyph', 'aria-hidden': true }, p.label.slice(0, 2).toUpperCase()), e('div', {}, button(p.label, () => projectDetail(p)), e('small', {}, lastCount(p, r))))),
+      e('td', {}, chip(p), e('div', { class: 'tiny muted' }, p.probeExpected ? `Checked ${relative(p.monitor.checked).toLowerCase()}` : 'Not checked from outside, by design')), e('td', { class: 'right mono' }, r ? [count(r.pageViews), spark(r.views)] : '—'),
+      e('td', { class: 'right' }, e('span', { class: 'mono' }, r?.action ? count(r.action.n) : '—'), r?.action ? e('div', { class: 'tiny muted' }, r.action.event) : null),
       e('td', { class: 'right' }, e('span', { class: 'mono' }, `${count(p.budget.used)} / ${count(p.budget.limit)}`), e('meter', { class: 'budget-meter', min: 0, max: Math.max(1, p.budget.limit), value: p.budget.used, 'aria-label': `${p.label}: ${p.budget.used} of ${p.budget.limit} daily admission units used` }))))));
   return e('section', {}, e('div', { class: 'section-heading' }, e('h2', {}, 'Your sites'), e('p', {}, `${projects.length} shown. Click a column name to sort, or a site name for its details.`)),
     projects.length ? e('div', { class: 'table-shell', tabindex: '0', role: 'region', 'aria-label': 'Project register; scroll horizontally on small screens' }, content) : empty('No matches.', 'Try another project name or clear the search.'));
 }
+/** The counts that belong to the portfolio window on screen, or null: a read for another window is never shown under this one. */
+const activityNow = () => state.activity?.window.days === state.snapshot?.window.days ? state.activity : null;
 function overview() {
-  const s = state.snapshot, ps = s.projects, ss = signals(), open = ss.filter(signal => reviewState(signal, state.reviews) === 'open');
-  const completed = sum(ps, p => p.totals.completed), outcomes = completed + sum(ps, p => p.totals.failed);
+  const ps = state.snapshot.projects, open = signals().filter(signal => reviewState(signal, state.reviews) === 'open');
+  const failed = state.stale && state.snapshot.mode === 'live', checked = ps.filter(p => p.probeExpected), passing = checked.filter(p => monitorDisplay(p, Date.now(), failed).state === 'up').length;
+  const a = activityNow(), missing = state.errors.activity || 'Reading counts…';
+  const reads = a ? ps.map(p => [p, activityReading(a, p.id)]).filter(([, r]) => r?.admitted || r?.total) : [], silent = reads.filter(([, r]) => !r.total).map(([p]) => p.label);
+  const days = a ? activityDays(a) : [], views = days.map((_, i) => sum(reads, ([, r]) => r.views[i]));
   return [e('section', { class: 'stats-grid', 'aria-label': 'Whole portfolio summary' },
-    stat('Sites with session events', `${ps.filter(p => p.totals.events > 0).length} / ${ps.length}`, 'Detailed session events, sent by the Alibi pilot. Usage and Product cover every site.', 'lime'),
+    stat('Site checks passing', failed ? '—' : `${passing} / ${checked.length}`, failed ? 'The last refresh failed, so the current status is unknown.' : 'Public pages, checked every 15 minutes', 'lime'),
     stat('Needs a look', count(signalSet().filter(x => x.severity !== 'note').length), 'Warnings and critical alerts', 'orange'),
-    stat('Sessions', count(sum(ps, p => p.totals.sessions)), 'Browser tabs, added up across sites. Not unique people.'),
-    stat('Actions that succeeded', percent(fraction(completed, outcomes).value), `Of ${count(outcomes)} reported actions that finished or failed`)),
+    stat('Page views', a ? count(sum(views)) : '—', a ? `All sites, ${a.window.days === 1 ? 'today so far' : `last ${a.window.days} UTC days`}. Views, not people.` : missing),
+    stat('Sites sending counts', a ? `${reads.length - silent.length} / ${reads.length}` : '—', !a ? missing : silent.length ? `Nothing from ${silent.join(', ')}: no visitors who allow counts, or a broken sender.` : 'Every measured site sent counts in this window')),
     e('div', { class: 'overview-grid' }, panel('What needs you', open.length ? e('div', {}, open.slice(0, 2).map(x => signalCard(x, true)))
-      : e('p', { class: 'muted' }, 'Nothing open right now. Parts of a site that send no events can still break unnoticed.'), button('All alerts →', () => navigate('signals'))),
-      panel('Session events per day', chart(ps), e('span', { class: 'mini-label' }, 'ALL SITES'))), projectTable()];
+      : e('p', { class: 'muted' }, 'Nothing open right now. A site can still break in ways no rule here sees.'), button('All alerts →', () => navigate('signals'))),
+      panel('Page views per day', a ? barChart(views, days.map(dayLabel), 'Page views by UTC day', [`UTC days; today is partial. Read ${date(a.generatedAt)}${state.errors.activity ? '. The latest read failed; this is the previous one' : ''}`], 'UTC day')
+        : e('p', { class: 'muted' }, missing), tag('ALL SITES'))), projectTable()];
 }
 function projectDetail(p, snapshot = state.snapshot, stale = state.stale) {
   // Pass this pin through drawer-to-signal links; globals may change during a poll.
   const evidenceSnapshot = structuredClone(snapshot), evidenceStale = stale;
   p = evidenceSnapshot.projects.find(project => project.id === p.id);
   state.drawerSnapshot = evidenceSnapshot; state.drawerStale = evidenceStale;
-  const outcomes = p.totals.completed + p.totals.failed;
-  $('#detail').replaceChildren(e('h2', { id: 'detail-title' }, p.label), chip(p),
-    e('div', { class: 'facts' }, ...[['Session events', count(p.totals.events)], ['Sessions', count(p.totals.sessions)],
-      ['Finished / finished or failed', `${p.totals.completed} / ${outcomes}`], ['Site checks passed / run', `${p.probeSamples.numerator} / ${p.probeSamples.denominator}`],
-      ['Detailed session events', p.collectionEligible ? (p.collectionAdmitted ? 'On' : 'Off (see Usage and Product)') : 'Not collected (local only)']]
+  // The counts carry their own read time: they are a separate read from the pinned snapshot.
+  const outcomes = p.totals.completed + p.totals.failed, legacy = p.totals.events > 0, a = activityNow(), r = a && activityReading(a, p.id);
+  $('#detail').replaceChildren(...[e('h2', { id: 'detail-title' }, p.label), chip(p),
+    e('div', { class: 'facts' }, ...[...(r ? [['Page views', count(r.pageViews)], ['All counts', count(r.total)], ['Main action', r.action ? `${r.action.event} · ${count(r.action.n)}` : 'None counted'], ['Last day with counts', r.lastDay ?? 'None in this window']]
+      : [['Counts', p.collectionEligible ? 'Not read yet' : 'Not collected (local only)']]),
+      ['Site checks passed / run', `${p.probeSamples.numerator} / ${p.probeSamples.denominator}`],
+      ...(legacy ? [['Session events', count(p.totals.events)], ['Sessions', count(p.totals.sessions)], ['Finished / finished or failed', `${p.totals.completed} / ${outcomes}`]] : [])]
       .map(([label, value]) => e('div', { class: 'fact' }, e('span', {}, label), e('strong', {}, value)))),
-    e('section', { class: 'drawer-section' }, e('h3', {}, 'Where these numbers come from'), e('p', { class: 'muted' }, `Read ${date(evidenceSnapshot.generatedAt)}. Last site check: ${date(p.monitor.checked)}. Session events come from visitors’ browsers after they opt in, and are self-reported. Site status comes from the scheduled site check.`)),
-    e('section', { class: 'drawer-section' }, e('h3', {}, 'Started and finished'), e('p', {}, `${p.flow.numerator} of ${p.flow.denominator} groups that started something also finished it (${percent(p.flow.value)}). A group is one session on one page and version.`),
+    p.collectionEligible ? button('Open usage →', () => { state.usageProject = p.id; state.usageDays = evidenceSnapshot.window.days; resetSiteReads(); $('#detail-dialog').close(); navigate('usage'); }) : null,
+    e('section', { class: 'drawer-section' }, e('h3', {}, 'Where these numbers come from'), e('p', { class: 'muted' }, `Read ${date(evidenceSnapshot.generatedAt)}. Last site check: ${date(p.monitor.checked)}. ${r ? `Counts read ${date(a.generatedAt)}. ` : ''}Counts come from visitors’ browsers that allow them, and are self-reported. Site status comes from the scheduled site check.`)),
+    ...(!legacy ? [] : [e('section', { class: 'drawer-section' }, e('h3', {}, 'Started and finished'), e('p', {}, `${p.flow.numerator} of ${p.flow.denominator} groups that started something also finished it (${percent(p.flow.value)}). A group is one session on one page and version.`),
       e('p', { class: 'muted' }, 'A finish only counts when a later event matches the same session, page and version. This is not retention or a conversion funnel.')),
     operationPanel(operationReading(evidenceSnapshot, p.id, Date.now(), evidenceStale), { e, button, table, count, date }, (id, kind) => {
       if (state.drawerSnapshot !== evidenceSnapshot) return;
@@ -254,9 +250,9 @@ function projectDetail(p, snapshot = state.snapshot, stale = state.stale) {
     }),
     e('section', { class: 'drawer-section' }, e('h3', {}, 'Events by page'), e('div', { class: 'table-shell' }, table(['Page (route)', 'Events'], p.routes.map(r => [r.route, count(r.n)])))),
     e('section', { class: 'drawer-section' }, e('h3', {}, 'By version'), e('div', { class: 'table-shell' }, table(['Version', 'Finished or failed', 'Failed', 'Time (95% took this long or less)'], p.releases.map(r => [releaseLabel(r.release), count(r.completed + r.failed), count(r.failed), r.duration ? `${count(r.duration.p95)} ms · ${count(r.duration.n)} samples` : 'No samples']))),
-      button('Compare versions →', () => { state.releaseProject = p.id; state.baseline = ''; state.candidate = ''; $('#detail-dialog').close(); navigate('releases'); })),
+      button('Compare versions →', () => { state.releaseProject = p.id; state.baseline = ''; state.candidate = ''; $('#detail-dialog').close(); navigate('releases'); }))]),
     e('section', { class: 'drawer-section' }, e('h3', {}, 'Builds, deploys and releases (GitHub)'), e('div', { id: 'github-evidence', 'data-project': p.id }, githubView(p.id))),
-    e('section', { class: 'drawer-section' }, e('h3', {}, 'Limits of these numbers'), e('ul', {}, evidenceSnapshot.limitations.map(text => e('li', {}, text)))));
+    e('section', { class: 'drawer-section' }, e('h3', {}, 'Limits of these numbers'), e('ul', {}, evidenceSnapshot.limitations.map(text => e('li', {}, text))))].filter(Boolean));
   showDialog('#detail-dialog');
   $('#detail-title').tabIndex = -1; $('#detail-title').focus();
 }
@@ -408,28 +404,33 @@ function connections() {
       card('NOT BUILT', 'OpenTelemetry and other tools', 'Traces and high-volume metrics belong in tools built for them. A small adapter could link them here later; nothing receives them today.')),
     ...importedContext()];
 }
+const wholeReads = { activity: { request: requestActivity, check: assertActivity, max: STATISTICS_MAX_BYTES, fail: 'Counts are unavailable.' } };
 const siteReads = {
   usage: { request: requestStatistics, check: assertStatistics, max: STATISTICS_MAX_BYTES, fail: 'Usage statistics are unavailable.' },
   product: { request: requestProduct, check: assertProduct, max: PRODUCT_MAX_BYTES, fail: 'Product data is unavailable.' },
   voices: { request: requestVoices, check: assertVoices, max: VOICES_MAX_BYTES, fail: 'Voices are unavailable.' },
 };
-/** Read only while the Usage, Product or Voices view is open: the 30 s portfolio poll pays for one of these reads on that view alone. */
-async function readSite(kind) {
+/** The Overview reads every site over the portfolio window; the site views read one site over their own. */
+const scope = kind => Object.hasOwn(wholeReads, kind) ? { days: state.days, project: null } : { days: state.usageDays, project: state.usageProject };
+const readFor = view => view === 'overview' ? 'activity' : Object.hasOwn(siteReads, view) ? view : null;
+/** Read only while the Overview, Usage, Product or Voices view is open: the 30 s portfolio poll pays for one of these reads on that view alone. */
+async function readSite(kind, asked = false) {
   // Keyed by read epoch, site and window, so a read cancelled by a change or disconnect cannot leave the view stuck busy.
-  const epoch = state.epoch, days = state.usageDays, project = state.usageProject, busy = state.reads[kind];
+  if (!kind || (kind === 'activity' && !asked && !state.errors.activity && activityNow() && Date.now() - state.activityAt < ACTIVITY_MS)) return;
+  const epoch = state.epoch, { days, project } = scope(kind), busy = state.reads[kind];
   if (!state.token || (busy?.epoch === epoch && busy.project === project && busy.days === days)) return;
-  const read = { epoch, project, days }, current = () => epoch === state.epoch && days === state.usageDays && project === state.usageProject;
+  const read = { epoch, project, days }, current = () => epoch === state.epoch && days === scope(kind).days && project === scope(kind).project;
   state.reads[kind] = read;
   try {
-    const { request, check, max, fail } = siteReads[kind];
+    const { request, check, max, fail } = wholeReads[kind] ?? siteReads[kind];
     const response = await request(fetch, { project, token: state.token, days, signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
     if (epoch !== state.epoch) return;
     if (response.status === 401) { forgetToken(state.token); disconnect(); notify('Read token rejected. Private data and the saved token were cleared.'); return; }
     if (!response.ok) throw new Error(fail);
     const data = check(await readLimitedJson(response, max), days, project);
-    if (current()) { state[kind] = data; state.errors[kind] = ''; }
+    if (current()) { state[kind] = data; state.errors[kind] = ''; if (kind === 'activity') state.activityAt = Date.now(); }
   } catch (error) { if (current()) state.errors[kind] = error.message || 'Could not read this site.'; }
-  finally { if (state.reads[kind] === read) state.reads[kind] = null; if (epoch === state.epoch && state.view === kind) render(); }
+  finally { if (state.reads[kind] === read) state.reads[kind] = null; if (epoch === state.epoch && readFor(state.view) === kind) render(); }
 }
 /** Raw events for one name, on demand only. Returns null when a disconnect, site or window change overtook the read. */
 async function productEvents(name, limit) {
@@ -465,6 +466,7 @@ function readPlugin(plugin) {
   });
 }
 const ratio = value => value === null ? '—' : value.toFixed(2);
+const dayLabel = day => new Date(day + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const every = length => Math.max(1, Math.ceil(length / 12));
 function usageChart(reading) {
   const width = 680, left = 38, right = 8, plot = width - left - right, totals = reading.series.all, starts = reading.series.started, max = Math.max(1, ...totals);
@@ -475,7 +477,7 @@ function usageChart(reading) {
     const x = left + i * slot + gap / 2, w = Math.max(1, slot - gap), h = n / max * 126, hs = starts[i] / max * 126;
     image.append(svg('rect', { x, y: 148 - h, width: w, height: h, rx: 2, class: 'chart-bar' }, svg('title', {}, `${reading.days[i]}: ${count(n)} counts, ${count(starts[i])} ${reading.journey} starts`)),
       svg('rect', { x: x + w * 0.3, y: 148 - hs, width: w * 0.4, height: hs, rx: 1, class: 'chart-bar-accent' }));
-    if (i % every(totals.length) === 0) image.append(svg('text', { x: x + w / 2, y: 175, 'text-anchor': 'middle', class: 'chart-text' }, new Date(reading.days[i] + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })));
+    if (i % every(totals.length) === 0) image.append(svg('text', { x: x + w / 2, y: 175, 'text-anchor': 'middle', class: 'chart-text' }, dayLabel(reading.days[i])));
   });
   return e('div', {}, image, e('div', { class: 'chart-caption' }, e('span', { class: 'chart-legend' }, 'All counts'), e('span', { class: 'chart-legend inner' }, `${reading.journey[0].toUpperCase()}${reading.journey.slice(1)} starts`), e('span', {}, 'UTC days; today is partial')),
     e('details', { class: 'chart-data' }, e('summary', {}, 'Inspect daily counts'), table(['UTC date', 'All counts', 'Page views', 'Starts', 'Completions'],
@@ -483,7 +485,7 @@ function usageChart(reading) {
 }
 /** One series of bars with its numbers in an accessible table; used for UTC hours and product days. */
 function barChart(values, labels, aria, caption, heading = 'Bucket') {
-  const width = 680, left = 38, right = 8, plot = width - left - right, max = Math.max(1, ...values), slot = plot / Math.max(1, values.length), gap = Math.min(10, slot * 0.3);
+  const max = Math.max(1, ...values), width = 680, left = Math.max(38, 12 + 7 * count(max).length), right = 8, plot = width - left - right, slot = plot / Math.max(1, values.length), gap = Math.min(10, slot * 0.3);
   const image = svg('svg', { viewBox: `0 0 ${width} 190`, class: 'chart', role: 'img', 'aria-label': `${aria}: ${values.join(', ')}` });
   for (const r of [0, 0.5, 1]) { const y = 148 - r * 126; image.append(svg('line', { x1: left, x2: width - right, y1: y, y2: y, class: 'chart-grid' }), svg('text', { x: left - 7, y: y + 4, 'text-anchor': 'end', class: 'chart-text' }, count(Math.round(max * r)))); }
   values.forEach((n, i) => {
@@ -509,8 +511,8 @@ function coverage() {
   const describe = p => !p.collectionEligible ? 'Not measured: runs only on your computer'
     : p.id !== state.usage?.project ? 'Pick it in Site to see its counts'
       : state.usage.collectionAdmitted ? 'Measured (shown above)' : 'Not measured: the collector does not admit its counts';
-  return panel('Which sites are measured', e('div', { class: 'table-shell' }, table(['Site', 'Usage counts', 'Session events (Alibi pilot)', 'Site check'],
-    state.snapshot.projects.map(p => [p.label, describe(p), count(p.totals.events), chip(p)]))), e('span', { class: 'mini-label' }, 'ALL SITES'));
+  return panel('Which sites are measured', e('div', { class: 'table-shell' }, table(['Site', 'Usage counts', 'Site check'],
+    state.snapshot.projects.map(p => [p.label, describe(p), chip(p)]))), e('span', { class: 'mini-label' }, 'ALL SITES'));
 }
 /** Site and window are shared by Usage, Product and Voices; changing either drops every read and on-demand result for the old pair. */
 function resetSiteReads() {
@@ -518,7 +520,7 @@ function resetSiteReads() {
   state.usage = demo ? makeStatisticsDemo(state.usageDays, now, state.usageProject) : null;
   state.product = demo ? makeProductDemo(state.usageDays, now, state.usageProject) : null;
   state.voices = demo ? makeVoicesDemo(state.usageDays, now, state.usageProject) : null;
-  state.errors = { usage: '', product: '', voices: '' }; state.explorer = null; state.plugin = null; state.voiceKind = 'all'; state.content = null;
+  state.errors = { ...state.errors, usage: '', product: '', voices: '' }; state.explorer = null; state.plugin = null; state.voiceKind = 'all'; state.content = null;
   if (Object.hasOwn(siteReads, state.view)) readSite(state.view);
   render();
 }
@@ -637,7 +639,7 @@ function productView() {
       stat('Session length', seconds(s.medianDurationMs), 'Median, first to last event')),
     e('div', { class: 'overview-grid' },
       panel('Event names', e('div', {}, share(p.totals.names, 'name', p.total, 'Event'), p.totals.truncated.names ? e('p', { class: 'tiny muted' }, 'The collector capped this list; rarer names are not shown.') : null), tag(p.totals.truncated.names ? 'CAPPED LIST' : 'ALL EVENTS')),
-      panel('Day by day', barChart(perDay, days.map(d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })), 'Product events by UTC day', ['Product events', 'UTC · today is partial'], 'UTC day'), tag('RAW COUNTS'))),
+      panel('Day by day', barChart(perDay, days.map(dayLabel), 'Product events by UTC day', ['Product events', 'UTC · today is partial'], 'UTC day'), tag('RAW COUNTS'))),
     e('div', { class: 'overview-grid' },
       panel('Journeys', p.journeys.length ? e('div', { class: 'journey-list', tabindex: '0', role: 'region', 'aria-label': 'Latest journeys' }, p.journeys.map(j => e('div', { class: 'journey' },
         e('div', { class: 'tiny muted' }, `${date(j.startedAt)} · ${seconds(j.durationMs)} · ${j.steps.length} steps`),
@@ -786,8 +788,9 @@ function render() {
 }
 function navigate(view) { if (!Object.hasOwn(views, view)) return; if (location.hash === '#' + view) { state.view = view; render(); } else location.hash = view; }
 function cancelRead() { state.epoch++; clearTimeout(state.timer); state.controller?.abort(); state.controller = null; state.busy = false; }
-function disconnect() { cancelRead(); state.token = ''; state.snapshot = null; state.stale = false; state.error = ''; state.imported = {}; state.pendingImport = null; state.export = null; state.publicSelection = []; state.github = {}; state.pin = null; state.usage = null; state.product = null; state.voices = null; state.errors = { usage: '', product: '', voices: '' }; state.reads = { usage: null, product: null, voices: null }; state.explorer = null; state.plugin = null; state.voiceKind = 'all'; state.content = null; state.drawerSnapshot = null; state.drawerStale = false; state.notice = ''; $('#suspected').value = ''; $('#alternative-check').value = ''; $('#notebook-summary').textContent = ''; $('#import-preview').textContent = ''; $('#export-confirm').checked = false; $('#token').value = ''; $('#export-preview').textContent = ''; $('#detail').replaceChildren(); for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); render(); }
-function beginDemo() { disconnect(); state.snapshot = makeDemo(state.scenario, { days: state.days, phase: state.phase }); resetSiteReads(); }
+function disconnect() { cancelRead(); state.token = ''; state.snapshot = null; state.stale = false; state.error = ''; state.imported = {}; state.pendingImport = null; state.export = null; state.publicSelection = []; state.github = {}; state.pin = null; state.activity = null; state.usage = null; state.product = null; state.voices = null; state.errors = { activity: '', usage: '', product: '', voices: '' }; state.reads = { activity: null, usage: null, product: null, voices: null }; state.explorer = null; state.plugin = null; state.voiceKind = 'all'; state.content = null; state.drawerSnapshot = null; state.drawerStale = false; state.notice = ''; $('#suspected').value = ''; $('#alternative-check').value = ''; $('#notebook-summary').textContent = ''; $('#import-preview').textContent = ''; $('#export-confirm').checked = false; $('#token').value = ''; $('#export-preview').textContent = ''; $('#detail').replaceChildren(); for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); render(); }
+function loadDemo() { state.snapshot = makeDemo(state.scenario, { days: state.days, phase: state.phase }); state.activity = makeActivityDemo(state.snapshot); }
+function beginDemo() { disconnect(); loadDemo(); resetSiteReads(); }
 /** Entering on request lands on the source control: the empty state's button and the palette are gone by then. */
 function enterSample() { beginDemo(); $('#demo').focus(); }
 /** In a sample the same control hands over to the scenario picker, so nothing reloads until the person picks. */
@@ -798,8 +801,8 @@ function exitSample() {
   state.notice = `Sample closed. No data is loaded. Connect your live data, or try sample data again.${rememberedToken() ? ' Your saved read token is still on this browser.' : ''}`;
   render(); $('#demo').focus();
 }
-async function refresh() {
-  if (!state.token) { if (state.snapshot?.mode === 'demo') { state.snapshot = makeDemo(state.scenario, { days: state.days, phase: state.phase }); render(); } return; }
+async function refresh(event) {
+  if (!state.token) { if (state.snapshot?.mode === 'demo') { loadDemo(); render(); } return; }
   if (state.busy || document.hidden) return;
   clearTimeout(state.timer);
   const epoch = state.epoch, controller = new AbortController(); state.controller = controller; state.busy = true; render();
@@ -814,7 +817,7 @@ async function refresh() {
     assertPortfolio(data);
     if (data.window.days !== state.days) throw new Error('Unexpected portfolio window');
     state.snapshot = data; state.stale = false; state.error = '';
-    if (Object.hasOwn(siteReads, state.view)) readSite(state.view);
+    readSite(readFor(state.view), Boolean(event));
   } catch { if (epoch === state.epoch) { state.stale = true; state.error = 'Could not read the collector. No demo data was substituted.'; notify(state.error); } }
   finally {
     clearTimeout(timeout);
@@ -822,7 +825,7 @@ async function refresh() {
   }
 }
 function preview(text, name, type = 'text/markdown') { state.export = { text, name, type }; $('#export-confirm').checked = false; $('#download-export').disabled = true; $('#export-preview').textContent = text; $('#export-warning').textContent = `${demoPrefix() || 'PRIVATE AGGREGATE EXPORT. '}Review the complete file below. Nothing is uploaded; sharing it later is your decision.`; showDialog('#export-dialog'); }
-function fieldNote() { if (state.snapshot) preview(makeBrief(state.snapshot, signalSet(), state.stale), `pulseboard-${state.snapshot.mode}-field-note.md`); }
+function fieldNote() { if (state.snapshot) preview(makeBrief(state.snapshot, signalSet(), state.stale, activityNow()), `pulseboard-${state.snapshot.mode}-field-note.md`); }
 function toggleGuides() { state.guidesHidden = !state.guidesHidden; try { localStorage.setItem('pulseboard.desk.guides', state.guidesHidden ? 'hidden' : 'shown'); } catch { /* In-memory setting works. */ } render(); }
 function density() { document.body.dataset.density = document.body.dataset.density === 'compact' ? 'comfortable' : 'compact'; try { localStorage.setItem('pulseboard.desk.density', document.body.dataset.density); } catch { /* In-memory setting works. */ } render(); }
 readSettings();
@@ -837,7 +840,7 @@ $('#disconnect').addEventListener('click', () => { if (state.snapshot?.mode === 
 $('#brief').addEventListener('click', fieldNote); $('#density').addEventListener('click', density); $('#guides').addEventListener('click', toggleGuides);
 $('#search').addEventListener('input', event => { state.query = event.target.value.toLowerCase().trim(); render(); });
 $('#scenario').addEventListener('change', event => { state.scenario = event.target.value; beginDemo(); });
-$('#replay').addEventListener('input', event => { state.phase = Number(event.target.value); if (state.snapshot?.mode === 'demo') { state.snapshot = makeDemo(state.scenario, { days: state.days, phase: state.phase }); render(); } });
+$('#replay').addEventListener('input', event => { state.phase = Number(event.target.value); if (state.snapshot?.mode === 'demo') { loadDemo(); render(); } });
 $('#window').addEventListener('change', event => { state.days = Number(event.target.value); if (state.token) { cancelRead(); refresh(); } else if (state.snapshot?.mode === 'demo') beginDemo(); });
 $('#export-confirm').addEventListener('change', () => { $('#download-export').disabled = !$('#export-confirm').checked; });
 $('#accept-import').addEventListener('click', () => { if (!state.pendingImport) return; state.imported[state.pendingImport.kind] = state.pendingImport; state.pendingImport = null; $('#import-preview').textContent = ''; $('#import-dialog').close(); render(); notify('Reviewed context kept in this tab only.'); });
@@ -862,7 +865,7 @@ const sampleCommand = button('Try sample data', () => { $('#palette').close(); c
 $('#command-list').replaceChildren(...Object.entries(views).map(([view, [title]]) => button(title, () => { $('#palette').close(); navigate(view); })),
   sampleCommand, button('Export a summary', () => { $('#palette').close(); fieldNote(); }), button('Toggle density', () => { $('#palette').close(); density(); }), button('Show or hide page guides', () => { $('#palette').close(); toggleGuides(); }));
 $('#commands').addEventListener('click', () => showDialog('#palette'));
-window.addEventListener('hashchange', () => { state.view = Object.hasOwn(views, location.hash.slice(1)) ? location.hash.slice(1) : 'overview'; if (Object.hasOwn(siteReads, state.view)) readSite(state.view); render(); $('#page-title').focus({ preventScroll: true }); });
+window.addEventListener('hashchange', () => { state.view = Object.hasOwn(views, location.hash.slice(1)) ? location.hash.slice(1) : 'overview'; readSite(readFor(state.view)); render(); $('#page-title').focus({ preventScroll: true }); });
 document.addEventListener('keydown', event => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); showDialog('#palette'); return; }
   if (document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;

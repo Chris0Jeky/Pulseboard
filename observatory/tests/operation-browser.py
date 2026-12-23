@@ -225,7 +225,7 @@ async def run(args):
             await page.keyboard.press('Escape')
         assert not errors, errors
         if not args.offline: assert await page.evaluate('window.csp') == []
-        assert all('/v1/portfolio?' in url for url in requests if '/v1/' in url), requests
+        assert all('/v1/portfolio?' in url or '/v1/activity?' in url for url in requests if '/v1/' in url), requests
         print(json.dumps({'passed':True,'transport':'offline DOM/v1 export; no HTTP/CSP/WebCrypto claim' if args.offline else 'HTTP assets/native WebCrypto; synthetic SQLite read fixtures',
                           'checks':([] if args.offline else ['v2/v3 authenticated API','native v2 digest','CSP']) + ['drawer/signal round trip','pinned evidence after poll','visibility resumes pinned review',
                                     'exact reviewed download and receiver preview','malformed-refresh retention',

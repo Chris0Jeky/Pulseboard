@@ -84,6 +84,50 @@ export function assertStatistics(input, days, project = 'alibi') {
   return input;
 }
 
+const ACTIVITY_WINDOWS = [1, 7, 14];
+/** Every site's counts in one read (src/activity.mjs), taken only while the Overview is open. */
+export function requestActivity(fetcher, { token, days, signal }) {
+  requireValue(ACTIVITY_WINDOWS.includes(days), 'Invalid activity request');
+  return fetcher(`/v1/activity?days=${days}`, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store', credentials: 'omit', redirect: 'error', signal });
+}
+export function assertActivity(input, days) {
+  requireValue(plain(input) && input.schema === 'pulseboard.activity/1', 'Unexpected activity contract');
+  exactKeys(input, ['schema', 'generatedAt', 'window', 'projects', ...(input.mode === 'demo' ? ['mode'] : [])]);
+  const w = input.window;
+  exactKeys(w, ['startDay', 'endDay', 'days', 'timezone', 'partialToday']); day(w.startDay); day(w.endDay);
+  requireValue(ACTIVITY_WINDOWS.includes(days) && w.days === days && w.timezone === 'UTC' && w.partialToday === true && w.endDay === timestampDay(input.generatedAt)
+    && Date.parse(w.endDay) - Date.parse(w.startDay) === (days - 1) * 86400000, 'Invalid activity window');
+  unique(list(input.projects, 64).map(p => {
+    exactKeys(p, ['id', 'admitted', 'events', 'daily']);
+    requireValue(typeof p.id === 'string' && PROJECT.test(p.id) && typeof p.admitted === 'boolean', 'Invalid activity project');
+    unique(list(p.events, 64).map(r => { exactKeys(r, ['event', 'n']); nonNegative(r.n); return word(r.event); }));
+    unique(list(p.daily, days).map(r => { exactKeys(r, ['day', 'n', 'views']); nonNegative(r.n); nonNegative(r.views);
+      requireValue(day(r.day) >= w.startDay && r.day <= w.endDay && r.views <= r.n, 'Invalid activity day'); return r.day; }));
+    const total = (rows, key) => rows.reduce((s, r) => s + r[key], 0);
+    requireValue(total(p.events, 'n') === total(p.daily, 'n') && total(p.events.filter(r => r.event === 'page.view'), 'n') === total(p.daily, 'views'), 'Activity totals disagree');
+    return p.id;
+  }));
+  return input;
+}
+/** Lifecycle and measurement events say a page ran, not what a visitor did, so they never count as a site's main action. */
+const NOT_ACTIONS = ['page.view', 'app.ready', 'app.error', 'duration.ms'];
+export const activityDays = ({ window }) => Array.from({ length: window.days }, (_, i) => new Date(Date.parse(window.startDay) + i * 86400000).toISOString().slice(0, 10));
+/** One site's Overview figures. Null when the reading has no such site: unknown, never zero. */
+export function activityReading(activity, id) {
+  const p = activity?.projects.find(x => x.id === id);
+  if (!p) return null;
+  return { admitted: p.admitted, total: p.daily.reduce((s, r) => s + r.n, 0), views: activityDays(activity).map(d => p.daily.find(r => r.day === d)?.views ?? 0),
+    pageViews: p.daily.reduce((s, r) => s + r.views, 0), lastDay: p.daily.filter(r => r.n > 0).map(r => r.day).sort().at(-1) ?? null,
+    action: p.events.filter(r => r.n > 0 && !NOT_ACTIONS.includes(r.event)).sort((a, b) => b.n - a.n || a.event.localeCompare(b.event))[0] ?? null };
+}
+/** The sample's activity is the same invented counts the sample's Usage view shows. */
+export function makeActivityDemo(snapshot) {
+  const { days } = snapshot.window, reads = snapshot.projects.filter(p => p.collectionEligible).map(p => [p, makeStatisticsDemo(days, snapshot.generatedAt, p.id)]);
+  return { schema: 'pulseboard.activity/1', mode: 'demo', generatedAt: snapshot.generatedAt, window: reads[0][1].window,
+    projects: reads.map(([p, s]) => p.totals.events === 0 ? { id: p.id, admitted: true, events: [], daily: [] } : { id: p.id, admitted: true, events: s.events,
+      daily: s.daily.map(d => ({ ...d, views: s.eventDaily.find(r => r.day === d.day && r.event === 'page.view')?.n ?? 0 })) }) };
+}
+
 /** Display-only folding: the largest rows, then everything else as one remainder. The contract rows are untouched. */
 export function foldTop(rows, limit = 10) {
   const sorted = [...rows].sort((a, b) => b.n - a.n || String(a.value).localeCompare(String(b.value)));

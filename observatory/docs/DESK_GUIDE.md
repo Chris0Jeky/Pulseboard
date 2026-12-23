@@ -13,9 +13,13 @@ invented incident change. **Missing readings** makes freshness the problem;
 **Event pressure** shows admission limits. Demo allowance values are invented
 configuration, not the live registry's current limits.
 
-The overview contains whole-portfolio KPIs. Search filters the project register
-and signal views, not those portfolio totals. The project register can be sorted
-by name, attention or admitted events. Small screens scroll the table internally.
+The overview shows how many site checks pass, what needs a look, page views per
+UTC day and which measured sites sent no counts. Page views come from the
+aggregate counts every public site sends, re-read at most every five minutes, or
+at once with Refresh. An unread or failed count shows as a dash, never as zero.
+Search filters the project register and signal views, not those portfolio totals.
+The project register can be sorted by name, attention or page views. A site name
+opens its details, with a button to its Usage page. Small screens scroll the table internally.
 The charts also expose their daily counts as an accessible table.
 
 In the Signal inbox, open evidence before marking an observation reviewed.
