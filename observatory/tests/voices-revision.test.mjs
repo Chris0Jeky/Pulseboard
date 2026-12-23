@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { openDatabase } from '../src/sqlite.mjs';
 import { projects } from '../src/projects.mjs';
 import { handle } from '../src/worker.mjs';
-import { parseSurvey, VOICE_DEFAULT_LIMIT, VOICE_GLOBAL_KEY } from '../src/voice-contract.mjs';
+import { parseSurvey, VOICE_DEFAULT_LIMIT, SURVEY_GLOBAL_KEY } from '../src/voice-contract.mjs';
 
 const ORIGIN = projects.alibi.origin, KEY = '5f0a0c2e-8f7d-4b61-a3d4-0a8e77b1c9d2';
 const today = () => new Date().toISOString().slice(0, 10);
@@ -28,7 +28,7 @@ const put = async (DB, body) => {
 };
 const rows = async DB => (await DB.prepare('SELECT * FROM voice_survey').all()).results.map(r => ({ ...r }));
 const difficulty = async DB => (await rows(DB)).map(r => [JSON.parse(r.answers).difficulty, r.revision, r.submissions]);
-const used = async (DB, key = 'alibi:voice') => (await DB.prepare('SELECT used FROM budget WHERE project=? AND day=?').bind(key, today()).first())?.used ?? null;
+const used = async (DB, key = 'alibi:survey') => (await DB.prepare('SELECT used FROM budget WHERE project=? AND day=?').bind(key, today()).first())?.used ?? null;
 const pause = () => new Promise(resolve => setTimeout(resolve, 5));
 
 test('B delivered before a delayed A keeps B, and the stale A charges nothing', async t => {
@@ -38,7 +38,7 @@ test('B delivered before a delayed A keeps B, and the stale A charges nothing', 
   await pause();
   assert.deepEqual(await put(DB, v2(1, 'too-easy')), { status: 202, body: { accepted: true, updated: false, stale: true }, cors: ORIGIN });
   assert.deepEqual(await rows(DB), [before], 'the stale request changes no column, received included');
-  assert.equal(await used(DB), 1); assert.equal(await used(DB, VOICE_GLOBAL_KEY), 1);
+  assert.equal(await used(DB), 1); assert.equal(await used(DB, SURVEY_GLOBAL_KEY), 1);
 });
 
 test('A, then B, then a delayed A: the older queued request does not replace the newer answer', async t => {
@@ -49,14 +49,14 @@ test('A, then B, then a delayed A: the older queued request does not replace the
   assert.deepEqual(await difficulty(DB), [['too-hard', 2, 2]]);
   assert.equal(await used(DB), 2);
   // A stale replay answers 202 even with today's budget full, so a well-behaved queue drops it instead of retrying.
-  await DB.prepare('UPDATE budget SET used=? WHERE project=?').bind(VOICE_DEFAULT_LIMIT, 'alibi:voice').run();
+  await DB.prepare('UPDATE budget SET used=? WHERE project=?').bind(VOICE_DEFAULT_LIMIT, 'alibi:survey').run();
   assert.deepEqual(await put(DB, v2(1, 'too-easy')), { status: 202, body: { accepted: true, updated: false, stale: true }, cors: ORIGIN });
   assert.equal(await used(DB), VOICE_DEFAULT_LIMIT); assert.deepEqual(await difficulty(DB), [['too-hard', 2, 2]]);
 });
 
 test('an exact retry rewrites nothing, bumps no counter and is free at the last budget slot', async t => {
   const DB = database(t);
-  await DB.prepare('INSERT INTO budget VALUES(?,?,?,?)').bind('alibi:voice', today(), VOICE_DEFAULT_LIMIT - 2, 'old').run();
+  await DB.prepare('INSERT INTO budget VALUES(?,?,?,?)').bind('alibi:survey', today(), VOICE_DEFAULT_LIMIT - 2, 'old').run();
   assert.deepEqual((await put(DB, v2(1))).body, { accepted: true, updated: false });
   const [stored] = await rows(DB);
   await pause();

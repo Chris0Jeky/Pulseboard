@@ -8,7 +8,7 @@ import { readProduct, readProductEvents, EVENTS_DEFAULT_LIMIT } from './product.
 import { readVoices } from './voices.mjs';
 import { readPortfolio, WINDOWS, VERSIONS } from './portfolio.mjs';
 import { parseFeedback, parseSurvey, respondentHash, VOICE_DEFAULT_LIMIT, VOICE_GLOBAL_LIMIT, VOICE_GLOBAL_KEY,
-  FEEDBACK_RETENTION_DAYS, SURVEY_RETENTION_DAYS } from './voice-contract.mjs';
+  SURVEY_GLOBAL_LIMIT, SURVEY_GLOBAL_KEY,  FEEDBACK_RETENTION_DAYS, SURVEY_RETENTION_DAYS } from './voice-contract.mjs';
 import { assets } from './assets.mjs';
 import { createGithubEvidence } from './github.mjs';
 import { githubMap } from './github-map.mjs';
@@ -58,22 +58,22 @@ const preflight = cors => new Response(null, { status: 204, headers: { ...header
 /** Voices share one preflight answer for both of their write methods (docs/VOICES.md "Admission"). */
 const voicePreflight = cors => new Response(null, { status: 204, headers: { ...headers, ...cors,
   'Access-Control-Allow-Methods': 'POST, PUT', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600' } });
-/** The product events' receipt-gated two-budget reservation for one voice write: the project row `<id>:voice` is reserved
- *  only if the global row `*:voice` also has room, and the global row is charged only against that receipt, so either
- *  budget full refuses the write and charges neither. `unless` is an SQL condition plus its binds that, when true, skips
+/** The product events' receipt-gated two-budget reservation for one voice write: the project row (`<id>:voice` for
+ *  feedback, `<id>:survey` for surveys and ratings) is reserved only if that channel's global row also has room,
+ *  and the global row is charged only against that receipt, so either budget full refuses the write and charges neither. `unless` is an SQL condition plus its binds that, when true, skips
  *  the project reservation; feedback uses it so a resend of a stored id reserves nothing. */
-function voiceReservation(db, { key, day, receipt, limit, unless = null }) {
-  const globalRoom = `(SELECT COALESCE(MAX(used),0) FROM budget WHERE project='${VOICE_GLOBAL_KEY}' AND day=?)+?<=?`;
+function voiceReservation(db, { key, day, receipt, limit, globalKey, globalLimit, unless = null }) {
+  const globalRoom = `(SELECT COALESCE(MAX(used),0) FROM budget WHERE project='${globalKey}' AND day=?)+?<=?`;
   const extra = unless ? ` AND NOT ${unless[0]}` : '', extraBinds = unless ? unless.slice(1) : [];
   return [
     db.prepare(`INSERT INTO budget(project,day,used,receipt) SELECT ?,?,?,? WHERE ?<=? AND ${globalRoom}${extra}
       ON CONFLICT(project,day) DO UPDATE SET used=used+excluded.used,receipt=excluded.receipt
       WHERE used+excluded.used<=? AND ${globalRoom} RETURNING used`)
-      .bind(key, day, 1, receipt, 1, limit, day, 1, VOICE_GLOBAL_LIMIT, ...extraBinds, limit, day, 1, VOICE_GLOBAL_LIMIT),
+      .bind(key, day, 1, receipt, 1, limit, day, 1, globalLimit, ...extraBinds, limit, day, 1, globalLimit),
     db.prepare(`INSERT INTO budget(project,day,used,receipt)
       SELECT ?,?,?,? FROM budget WHERE project=? AND day=? AND receipt=?
       ON CONFLICT(project,day) DO UPDATE SET used=used+excluded.used,receipt=excluded.receipt`)
-      .bind(VOICE_GLOBAL_KEY, day, 1, receipt, key, day, receipt),
+      .bind(globalKey, day, 1, receipt, key, day, receipt),
   ];
 }
 const sentinelList = SENTINELS.map(value => `'${value}'`).join(',');
@@ -298,7 +298,7 @@ export async function handle(request, env) {
       let voiceBody;
       try { voiceBody = await readBounded(request); } catch { return json({ error: 'contract' }, 400, cors); }
       const voiceNow = Date.now(), voiceDay = new Date(voiceNow).toISOString().slice(0, 10), voiceReceipt = crypto.randomUUID();
-      const voiceKey = voiceId + ':voice', voiceLimit = voiceProject.voiceLimit ?? VOICE_DEFAULT_LIMIT;
+      const voiceKey = voiceId + (feedbackMatch ? ':voice' : ':survey'), voiceLimit = voiceProject.voiceLimit ?? VOICE_DEFAULT_LIMIT;
       // Country, browser and OS as for product events: the User-Agent is classified and dropped, the IP is never read.
       const derived = serverDimensions(request, voiceNow);
       if (feedbackMatch) {
@@ -313,7 +313,7 @@ export async function handle(request, env) {
           .bind(voiceId, record.id, voiceNow, voiceDay, record.written, record.release, record.kind, record.route, record.subject, record.text,
             record.redacted, record.device, derived.country, derived.browser, derived.os, voiceKey, voiceDay, voiceReceipt);
         const result = await env.DB.batch([duplicate, ...voiceReservation(env.DB, { key: voiceKey, day: voiceDay, receipt: voiceReceipt,
-          limit: voiceLimit, unless: [stored, voiceId, record.id] }), insert]);
+          limit: voiceLimit, globalKey: VOICE_GLOBAL_KEY, globalLimit: VOICE_GLOBAL_LIMIT, unless: [stored, voiceId, record.id] }), insert]);
         // A resend of a stored id is accepted and charges nothing, even when today's budget is full.
         if (Number(result[0].results?.[0]?.duplicate) === 1) return json({ accepted: true, duplicate: true }, 202, cors);
         if (!result[1].results?.length) return json({ error: 'daily_budget' }, 429, { ...cors, 'Retry-After': '3600' });
@@ -339,7 +339,7 @@ export async function handle(request, env) {
         .bind(voiceId, record.survey, record.subject, respondent, voiceNow, voiceNow, voiceDay, record.release, record.answers, record.meta,
           record.comment, record.redacted, record.device, derived.country, record.revision, voiceKey, voiceDay, voiceReceipt);
       const result = await env.DB.batch([prior, ...voiceReservation(env.DB, { key: voiceKey, day: voiceDay, receipt: voiceReceipt, limit: voiceLimit,
-        unless: [held, ...identityBinds, record.revision] }), upsert]);
+        globalKey: SURVEY_GLOBAL_KEY, globalLimit: SURVEY_GLOBAL_LIMIT, unless: [held, ...identityBinds, record.revision] }), upsert]);
       const stored = result[0].results?.[0];
       if (stored && stored.revision !== null && (record.revision ?? 0) <= stored.revision) {
         // An exact retry is idempotent; the same revision with other content is the producer's bug and is refused so it

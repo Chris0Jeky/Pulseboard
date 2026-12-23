@@ -6,7 +6,7 @@ import { openDatabase } from '../src/sqlite.mjs';
 import { projects } from '../src/projects.mjs';
 import { handle } from '../src/worker.mjs';
 import { voiceAdmission } from '../src/admission.mjs';
-import { VOICE_DEFAULT_LIMIT, VOICE_GLOBAL_LIMIT, VOICE_GLOBAL_KEY } from '../src/voice-contract.mjs';
+import { VOICE_DEFAULT_LIMIT, VOICE_GLOBAL_LIMIT, VOICE_GLOBAL_KEY, SURVEY_GLOBAL_LIMIT, SURVEY_GLOBAL_KEY } from '../src/voice-contract.mjs';
 import { startLocalRunner } from '../src/local.mjs';
 
 const ORIGIN = projects.alibi.origin, TOKEN = 't'.repeat(32);
@@ -98,7 +98,7 @@ test('a survey is stored once per installation, survey and subject, replaced in 
     device: 'tablet', country: 'DE', submissions: 2 });
   assert.ok(rows[0].received > row.received); assert.equal(rows[0].first_received, row.first_received);
   // Every accepted write is charged, updates included.
-  assert.equal(await used(DB, 'alibi:voice'), 2); assert.equal(await used(DB, VOICE_GLOBAL_KEY), 2);
+  assert.equal(await used(DB, 'alibi:survey'), 2); assert.equal(await used(DB, SURVEY_GLOBAL_KEY), 2);
   // A different installation or a different survey is a different row.
   assert.deepEqual(await (await handle(send('survey', taste({ respondent: OTHER_KEY })), env(DB))).json(), { accepted: true, updated: false });
   assert.deepEqual(await (await handle(send('survey', rating()), env(DB))).json(), { accepted: true, updated: false });
@@ -171,7 +171,7 @@ test('origin, project, method, admission, media type, body and contract are chec
   }
   // Only the two admitted writes above reached storage.
   assert.equal((await all(DB, 'voice_feedback')).length, 1); assert.equal((await all(DB, 'voice_survey')).length, 1);
-  assert.equal(await used(DB, 'alibi:voice'), 2);
+  assert.equal(await used(DB, 'alibi:voice'), 1); assert.equal(await used(DB, 'alibi:survey'), 1);
 });
 
 test('a feedback body within 16 KiB is accepted and one byte more is refused', async t => {
@@ -184,44 +184,63 @@ test('a feedback body within 16 KiB is accepted and one byte more is refused', a
   assert.equal((await handle(send('feedback', padded), env(DB))).status, 400);
 });
 
-test('the voice budget is per project with voiceLimit, plus one global key, and a refused write stores and charges nothing', async t => {
+test('the voice budget is per project with voiceLimit, plus one global key per channel, and a refused write stores and charges nothing', async t => {
   const DB = database(t);
   assert.equal(VOICE_DEFAULT_LIMIT, 300);
   for (const [id, p] of Object.entries(projects)) assert.equal(p.voiceLimit, undefined, `${id} uses the default until the owner overrides it`);
   // The project reservation: exactly the limit is admitted, one more is refused.
-  await DB.prepare('INSERT INTO budget VALUES(?,?,?,?)').bind('alibi:voice', today(), VOICE_DEFAULT_LIMIT - 1, 'old').run();
+  await DB.prepare('INSERT INTO budget VALUES(?,?,?,?)').bind('alibi:survey', today(), VOICE_DEFAULT_LIMIT - 1, 'old').run();
   assert.equal((await handle(send('survey', taste()), env(DB))).status, 202);
   const refused = await handle(send('survey', taste({ respondent: OTHER_KEY })), env(DB));
   assert.equal(refused.status, 429); assert.equal(refused.headers.get('Retry-After'), '3600');
   assert.deepEqual(await refused.json(), { error: 'daily_budget' });
   assert.equal((await all(DB, 'voice_survey')).length, 1);
-  assert.equal(await used(DB, 'alibi:voice'), VOICE_DEFAULT_LIMIT); assert.equal(await used(DB, VOICE_GLOBAL_KEY), 1);
+  assert.equal(await used(DB, 'alibi:survey'), VOICE_DEFAULT_LIMIT); assert.equal(await used(DB, SURVEY_GLOBAL_KEY), 1);
   // voiceLimit overrides the default, including for the first write of a day.
   const original = projects.alibi.voiceLimit;
   try {
     projects.alibi.voiceLimit = 0;
     await DB.prepare('DELETE FROM budget').run();
     assert.equal((await handle(send('feedback', feedback()), env(DB))).status, 429);
+    assert.equal((await handle(send('survey', rating({ subject: 'castle-9' })), env(DB))).status, 429);
     assert.equal(await used(DB, 'alibi:voice'), null, 'a refused first write of the day creates no row');
+    assert.equal(await used(DB, 'alibi:survey'), null);
     projects.alibi.voiceLimit = 2;
     assert.equal((await handle(send('feedback', feedback()), env(DB))).status, 202);
     assert.equal((await handle(send('feedback', feedback()), env(DB))).status, 202);
     assert.equal((await handle(send('feedback', feedback()), env(DB))).status, 429);
   } finally { if (original === undefined) delete projects.alibi.voiceLimit; else projects.alibi.voiceLimit = original; }
-  // The global key refuses a write the project budget would allow, and charges neither.
+  // A full global key refuses a write the project budget would allow, and charges neither.
   await DB.prepare('DELETE FROM budget').run();
   await DB.prepare('INSERT INTO budget VALUES(?,?,?,?)').bind(VOICE_GLOBAL_KEY, today(), VOICE_GLOBAL_LIMIT, 'full').run();
+  await DB.prepare('INSERT INTO budget VALUES(?,?,?,?)').bind(SURVEY_GLOBAL_KEY, today(), SURVEY_GLOBAL_LIMIT, 'full').run();
   const before = (await all(DB, 'voice_feedback')).length;
   assert.equal((await handle(send('feedback', feedback()), env(DB))).status, 429);
   assert.equal((await handle(send('survey', rating({ subject: 'castle-9' })), env(DB))).status, 429);
   assert.equal(await used(DB, 'alibi:voice'), null); assert.equal(await used(DB, VOICE_GLOBAL_KEY), VOICE_GLOBAL_LIMIT);
+  assert.equal(await used(DB, 'alibi:survey'), null); assert.equal(await used(DB, SURVEY_GLOBAL_KEY), SURVEY_GLOBAL_LIMIT);
   assert.equal((await all(DB, 'voice_feedback')).length, before);
   // Exactly filling the global key is admitted.
   await DB.prepare('UPDATE budget SET used=? WHERE project=?').bind(VOICE_GLOBAL_LIMIT - 1, VOICE_GLOBAL_KEY).run();
   assert.equal((await handle(send('feedback', feedback()), env(DB))).status, 202);
   assert.equal(await used(DB, VOICE_GLOBAL_KEY), VOICE_GLOBAL_LIMIT); assert.equal(await used(DB, 'alibi:voice'), 1);
   // Voices never draw on the product, counts or session budgets, and those never on Voices.
-  assert.equal((await DB.prepare("SELECT COUNT(*) n FROM budget WHERE project NOT LIKE '%:voice'").first()).n, 0);
+  assert.equal((await DB.prepare("SELECT COUNT(*) n FROM budget WHERE project NOT LIKE '%:voice' AND project NOT LIKE '%:survey'").first()).n, 0);
+});
+
+test('a day full of ratings leaves feedback its whole budget, and the other way round (#150)', async t => {
+  const DB = database(t);
+  const status = async (kind, body) => (await handle(send(kind, body), env(DB))).status;
+  // Every rating is a different puzzle, as one keen player would send them, until the collector refuses one.
+  let ratings = 0;
+  while (ratings < 1000 && await status('survey', rating({ subject: `puzzle-${ratings}` })) === 202) ratings++;
+  assert.equal(ratings, SURVEY_GLOBAL_LIMIT);
+  let messages = 0;
+  while (messages < 1000 && await status('feedback', feedback()) === 202) messages++;
+  assert.equal(messages, VOICE_GLOBAL_LIMIT, 'ratings took nothing from feedback');
+  await DB.prepare("DELETE FROM budget WHERE project LIKE '%:survey'").run();
+  assert.equal(await status('survey', rating({ subject: 'after-feedback' })), 202, 'full feedback does not refuse a rating');
+  assert.equal(await status('feedback', feedback()), 429);
 });
 
 test('readiness reports the voice switch', async t => {

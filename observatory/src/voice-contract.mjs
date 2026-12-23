@@ -13,13 +13,18 @@ export const VOICE_VERSION = 1;
  *  from 1 to SURVEY_REVISION_MAX that increases with every deliberate submission. v1 stays accepted unchanged. */
 export const SURVEY_VERSION = 2;
 export const SURVEY_REVISION_MAX = 2 ** 31 - 1;
-/** Per project and UTC day, overridable as `voiceLimit` in src/projects.mjs. */
+/** Per project, UTC day and channel (feedback; surveys and ratings), overridable as `voiceLimit` in src/projects.mjs. */
 export const VOICE_DEFAULT_LIMIT = 300;
-/** Across every project, per UTC day. Sized well inside D1's 500 MB free-plan cap next to product events' 310 MB:
+/** Feedback across every project, per UTC day. Sized well inside D1's 500 MB free-plan cap next to product events' 310 MB:
  *  a feedback row at the 2,000-character bound is about 2.5 KB with its index, so 100 x 2.5 KB x 365 days is about
- *  91 MB (docs/VOICES.md "Budget and storage"). Survey and rating updates replace rows in place and add nothing. */
+ *  91 MB (docs/VOICES.md "Budget and storage"). */
 export const VOICE_GLOBAL_LIMIT = 100;
 export const VOICE_GLOBAL_KEY = '*:voice';
+/** Surveys and ratings have their own keys, so a busy day of rating taps cannot refuse a written message (#150).
+ *  Updates replace rows in place; if every write were a new row with a full Latin comment (about 1 KB), 200 x 1 KB x
+ *  400 days is about 80 MB. A rating row is about 0.4 KB. */
+export const SURVEY_GLOBAL_LIMIT = 200;
+export const SURVEY_GLOBAL_KEY = '*:survey';
 export const FEEDBACK_KINDS = Object.freeze(['bug', 'idea', 'puzzle', 'praise', 'other']);
 export const FEEDBACK_TEXT_MAX = 2000;
 export const COMMENT_MAX = 500;
