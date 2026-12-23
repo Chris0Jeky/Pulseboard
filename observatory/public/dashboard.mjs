@@ -4,6 +4,7 @@ import { makeDemo, makeGithubDemo, makeProductDemo, makeProductEventsDemo, SCENA
 import { BRIDGE_MAX_BYTES, parseBridge, makePublicPulse, readLimitedJson, assertPortfolio } from './desk-bridge.mjs';
 import { READ_TIMEOUT_MS, requestPortfolio } from './desk-network.mjs';
 import { operationReading, operationPanel } from './desk-operations.mjs';
+import { requestIncidents, assertIncidents, howLong, makeIncidentsDemo, INCIDENTS_MAX_BYTES } from './desk-incidents.mjs';
 import { requestActivity, assertActivity, activityReading, activityDays, activityOutdated, makeActivityDemo, requestStatistics, assertStatistics, usageReading, usageQuestions, makeStatisticsDemo, foldTop, hourSeries, STATISTICS_MAX_BYTES, USAGE_WINDOWS } from './desk-usage.mjs';
 import { requestProduct, requestProductEvents, assertProduct, assertProductEvents, propertyBreakdown, vitalRating, errorCoverage, PRODUCT_MAX_BYTES, PRODUCT_EVENTS_MAX_BYTES, PRODUCT_EVENTS_LIMIT } from './desk-product.mjs';
 import { productPanel } from './products/index.mjs';
@@ -15,9 +16,11 @@ const $ = selector => document.querySelector(selector);
 const REFRESH_MS = 30_000;
 /** The Overview is the page left open all day, so its counts are re-read less often than its site checks; Refresh reads both at once. */
 const ACTIVITY_MS = 5 * 60_000;
+/** The incident journal scans a month of site checks, so it is re-read rarely, or at once when a site's outage starts or ends. */
+const INCIDENTS_MS = 30 * 60_000;
 const state = { snapshot: null, token: '', days: 7, scenario: 'release', phase: 1, query: '', sort: 'attention',
   view: 'overview', reviewed: false, reviews: {},
-  stale: false, busy: false, epoch: 0, controller: null, timer: null, export: null, error: '', imported: {}, pendingImport: null, publicSelection: [], github: {}, pin: null, activity: null, activityAt: 0, activityFor: 0, usage: null, product: null, voices: null, errors: { activity: '', usage: '', product: '', voices: '' }, reads: { activity: null, usage: null, product: null, voices: null }, usageProject: 'alibi', usageDays: 7,
+  stale: false, busy: false, epoch: 0, controller: null, timer: null, export: null, error: '', imported: {}, pendingImport: null, publicSelection: [], github: {}, pin: null, activity: null, activityAt: 0, activityFor: 0, incidents: null, incidentsAt: 0, incidentsFor: null, usage: null, product: null, voices: null, errors: { incidents: '', activity: '', usage: '', product: '', voices: '' }, reads: { incidents: null, activity: null, usage: null, product: null, voices: null }, usageProject: 'alibi', usageDays: 7,
   explorer: null, explorerName: '', plugin: null, guideClosed: {}, voiceKind: 'all', content: null, notice: '' };
 const views = {
   overview: ['Overview', 'Every site at a glance: which are up, how busy they are, and what needs you.'],
@@ -39,7 +42,8 @@ const guides = {
   signals: ['Each alert comes from a fixed rule, such as a failed site check. Nothing is guessed.',
     'See evidence shows the exact numbers behind an alert.',
     'Review hides an alert on this browser for 7 days; Snooze hides it for an hour. It comes back sooner if the numbers change.',
-    'Red is critical, amber is a warning, grey is a note.'],
+    'Red is critical, amber is a warning, grey is a note.',
+    'What broke lists past outages from the stored site checks. It is a record to look back on; it never sends anything.'],
   releases: ['Each row is one version of a site, highest version number first, with the days its counts arrived. Two versions can overlap while visitors still have the old page open.',
     'Errors per 100 views compares versions with different traffic. It needs 20 views. One visitor can cause several errors, and visitors choose separately whether to send errors and views. 0 can also mean the collector had reached its daily limit for error reports.',
     'A difference is a lead to look into, not proof that the new code caused it.'],
@@ -311,7 +315,21 @@ function inbox() {
   const ss = signals().filter(s => state.reviewed || reviewState(s, state.reviews) === 'open');
   return [e('div', { class: 'filter-row' }, e('p', { class: 'muted' }, `${ss.length} alert${ss.length === 1 ? '' : 's'} from fixed rules. Nothing pages you automatically.`),
     e('label', {}, e('input', { type: 'checkbox', checked: state.reviewed, onChange: event => { state.reviewed = event.target.checked; render(); } }), 'Show reviewed and snoozed')),
-    ss.length ? e('section', { class: 'panel signal-list' }, ss.map(s => signalCard(s))) : empty('No open alerts.', 'Nothing needs you right now. Reviewed alerts come back if their numbers change.')];
+    ss.length ? e('section', { class: 'panel signal-list' }, ss.map(s => signalCard(s))) : empty('No open alerts.', 'Nothing needs you right now. Reviewed alerts come back if their numbers change.'), journalPanel()];
+}
+function journalPanel() {
+  const j = state.incidents, failed = state.errors.incidents, sites = state.snapshot.projects.filter(p => p.probeExpected && matches(p)), label = id => sites.find(p => p.id === id)?.label;
+  const past = xs => xs.filter(x => label(x.project ?? x.id)), checked = past(j?.sites ?? []).filter(s => s.checks), brief = checked.filter(s => s.brief);
+  const rows = past(j?.incidents ?? []).map(x => [label(x.project), e('div', {}, date(x.firstBad), x.lastGood === null ? e('div', { class: 'tiny muted' }, 'Already failing when the records begin') : null),
+    date(x.noticed), x.back === null ? 'Still failing at the last check' : date(x.back), howLong((x.back ?? x.lastBad) - x.firstBad) + (x.back === null ? ' so far' : ''), count(x.failed)]);
+  const gaps = (j?.gaps ?? []).filter(g => g.sites.some(label)), whole = g => j.sites.filter(s => s.checks).every(s => g.sites.includes(s.id));
+  return panel('What broke in the last 30 days', e('div', {}, rows.length ? e('div', { class: 'table-shell versions incidents' }, table(['Site', 'First failed check', 'Noticed', 'Passing again', 'How long', 'Failed checks'], rows))
+    : e('p', { class: 'muted' }, !j ? failed || 'Reading the stored site checks.' : !sites.length ? 'No matching project. Clear the search.' : !checked.length ? 'No site checks are stored yet.'
+      : `No site failed three checks in a row since ${date(Math.min(...checked.map(s => s.firstCheck)))}.`),
+  brief.length ? e('p', { class: 'muted' }, `Failed checks that never reached three in a row: ${brief.map(s => `${label(s.id)} ${count(s.brief)}`).join(', ')}.`) : null,
+  gaps.length ? e('div', { class: 'muted' }, 'Times when no check ran, so an outage could have been missed:', e('ul', {}, gaps.slice(0, 10).map(g => e('li', {}, `${date(g.from)} to ${g.to === null ? 'now' : date(g.to)}: ${whole(g) ? 'all sites' : g.sites.map(label).filter(Boolean).join(', ')}`)),
+    gaps.length > 10 ? e('li', {}, `${count(gaps.length - 10)} earlier ones`) : null)) : null,
+  j ? e('p', { class: 'tiny muted' }, `Worked out from the site checks kept for 30 days, one every 15 minutes, so each time is only as exact as that. A failed check means the page did not load with its expected content. Noticed is the third failure in a row.${j.omitted ? ` ${count(j.omitted)} older entries are left out.` : ''} Read ${date(j.generatedAt)}${failed ? '. The latest read failed; this is the previous one' : ''}.`) : null), tag('ALL SITES'));
 }
 function selectControl(label, id, options, value, change) {
   return e('label', { for: id }, label, e('select', { id, onChange: event => change(event.target.value) }, options.map(([val, text]) => e('option', { value: val, selected: val === value }, text))));
@@ -392,7 +410,7 @@ function connections() {
       card('NOT BUILT', 'OpenTelemetry and other tools', 'Traces and high-volume metrics belong in tools built for them. A small adapter could link them here later; nothing receives them today.')),
     ...importedContext()];
 }
-const wholeReads = { activity: { request: requestActivity, check: assertActivity, max: STATISTICS_MAX_BYTES, fail: 'Counts are unavailable.' } };
+const wholeReads = { incidents: { request: requestIncidents, check: assertIncidents, max: INCIDENTS_MAX_BYTES, fail: 'Past outages are unavailable.' }, activity: { request: requestActivity, check: assertActivity, max: STATISTICS_MAX_BYTES, fail: 'Counts are unavailable.' } };
 const siteReads = {
   usage: { request: requestStatistics, check: assertStatistics, max: STATISTICS_MAX_BYTES, fail: 'Usage statistics are unavailable.' },
   product: { request: requestProduct, check: assertProduct, max: PRODUCT_MAX_BYTES, fail: 'Product data is unavailable.' },
@@ -400,14 +418,20 @@ const siteReads = {
 };
 /** The Overview reads every site over the portfolio window; the site views read one site over their own. */
 const scope = kind => Object.hasOwn(wholeReads, kind) ? { days: state.days, project: null } : { days: state.usageDays, project: state.usageProject };
-const readFor = view => ['overview', 'releases'].includes(view) ? 'activity' : Object.hasOwn(siteReads, view) ? view : null;
-/** Read only while the Overview, Releases, Usage, Product or Voices view is open: the 30 s portfolio poll pays for one of these reads on that view alone. */
+const readFor = view => ['overview', 'releases'].includes(view) ? 'activity' : view === 'signals' ? 'incidents' : Object.hasOwn(siteReads, view) ? view : null;
+const outagesNow = () => state.snapshot?.projects.map(p => p.monitor.opened ?? '').join();
+/** The two reads that cover every site are kept between polls; each says when its copy is too old to show. */
+const outdated = {
+  activity: () => state.activityFor !== state.days || Date.now() - state.activityAt >= ACTIVITY_MS || activityOutdated(state.activity, state.snapshot),
+  incidents: () => state.incidentsFor !== outagesNow() || Date.now() - state.incidentsAt >= INCIDENTS_MS,
+};
+/** Read only while the Overview, Alerts, Releases, Usage, Product or Voices view is open: the 30 s portfolio poll pays for one of these reads on that view alone. */
 async function readSite(kind, asked = false) {
   // Keyed by read epoch, site and window, so a read cancelled by a change or disconnect cannot leave the view stuck busy.
-  if (!kind || (kind === 'activity' && !asked && state.activityFor === state.days && Date.now() - state.activityAt < ACTIVITY_MS && !activityOutdated(state.activity, state.snapshot))) return;
+  if (!kind || (!asked && outdated[kind]?.() === false)) return;
   const epoch = state.epoch, { days, project } = scope(kind), busy = state.reads[kind];
   if (!state.token || (busy?.epoch === epoch && busy.project === project && busy.days === days)) return;
-  const read = { epoch, project, days }, current = () => epoch === state.epoch && days === scope(kind).days && project === scope(kind).project;
+  const outages = outagesNow(), read = { epoch, project, days }, current = () => epoch === state.epoch && days === scope(kind).days && project === scope(kind).project;
   state.reads[kind] = read;
   if (kind === 'activity' && state.activityFor !== days) state.errors.activity = '';
   try {
@@ -419,7 +443,7 @@ async function readSite(kind, asked = false) {
     const data = check(await readLimitedJson(response, max), days, project);
     if (current()) { state[kind] = data; state.errors[kind] = ''; }
   } catch (error) { if (current()) state.errors[kind] = error.message || 'Could not read this site.'; }
-  finally { if (kind === 'activity' && current()) { state.activityFor = days; state.activityAt = Date.now(); } if (state.reads[kind] === read) state.reads[kind] = null; if (epoch === state.epoch && readFor(state.view) === kind) render(); }
+  finally { if (kind === 'activity' && current()) { state.activityFor = days; state.activityAt = Date.now(); } if (kind === 'incidents' && current()) { state.incidentsFor = outages; state.incidentsAt = Date.now(); } if (state.reads[kind] === read) state.reads[kind] = null; if (epoch === state.epoch && readFor(state.view) === kind) render(); }
 }
 /** Raw events for one name, on demand only. Returns null when a disconnect, site or window change overtook the read. */
 async function productEvents(name, limit) {
@@ -777,8 +801,9 @@ function render() {
 }
 function navigate(view) { if (!Object.hasOwn(views, view)) return; if (location.hash === '#' + view) { state.view = view; render(); } else location.hash = view; }
 function cancelRead() { state.epoch++; clearTimeout(state.timer); state.controller?.abort(); state.controller = null; state.busy = false; }
-function disconnect() { cancelRead(); state.token = ''; state.snapshot = null; state.stale = false; state.error = ''; state.imported = {}; state.pendingImport = null; state.export = null; state.publicSelection = []; state.github = {}; state.pin = null; state.activity = null; state.activityFor = 0; state.usage = null; state.product = null; state.voices = null; state.errors = { activity: '', usage: '', product: '', voices: '' }; state.reads = { activity: null, usage: null, product: null, voices: null }; state.explorer = null; state.plugin = null; state.voiceKind = 'all'; state.content = null; state.drawerSnapshot = null; state.drawerStale = false; state.notice = ''; $('#suspected').value = ''; $('#alternative-check').value = ''; $('#notebook-summary').textContent = ''; $('#import-preview').textContent = ''; $('#export-confirm').checked = false; $('#token').value = ''; $('#export-preview').textContent = ''; $('#detail').replaceChildren(); for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); render(); }
-function loadDemo() { state.snapshot = makeDemo(state.scenario, { days: state.days, phase: state.phase }); state.activity = makeActivityDemo(state.snapshot); }
+function disconnect() { cancelRead(); state.token = ''; state.snapshot = null; state.stale = false; state.error = ''; state.imported = {}; state.pendingImport = null; state.export = null; state.publicSelection = []; state.github = {}; state.pin = null; state.activity = null; state.activityFor = 0; state.incidents = null; state.incidentsFor = null; state.usage = null; state.product = null; state.voices = null; state.errors = { incidents: '', activity: '', usage: '', product: '', voices: '' }; state.reads = { incidents: null, activity: null, usage: null, product: null, voices: null }; state.explorer = null; state.plugin = null; state.voiceKind = 'all'; state.content = null; state.drawerSnapshot = null; state.drawerStale = false; state.notice = ''; $('#suspected').value = ''; $('#alternative-check').value = ''; $('#notebook-summary').textContent = ''; $('#import-preview').textContent = ''; $('#export-confirm').checked = false; $('#token').value = ''; $('#export-preview').textContent = ''; $('#detail').replaceChildren(); for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); render(); }
+function loadDemo() { state.snapshot = makeDemo(state.scenario, { days: state.days, phase: state.phase }); state.activity = makeActivityDemo(state.snapshot);
+  state.incidents = makeIncidentsDemo(state.snapshot, state.scenario === 'release' && state.phase === 2); }
 function beginDemo() { disconnect(); loadDemo(); resetSiteReads(); }
 /** Entering on request lands on the source control: the empty state's button and the palette are gone by then. */
 function enterSample() { beginDemo(); $('#demo').focus(); }

@@ -12,6 +12,7 @@ export const assets = new Map([
   ['/desk-demo.mjs', ['desk-demo.mjs', 'text/javascript; charset=utf-8']],
   ['/desk-bridge.mjs', ['desk-bridge.mjs', 'text/javascript; charset=utf-8']],
   ['/desk-release.mjs', ['desk-release.mjs', 'text/javascript; charset=utf-8']],
+  ['/desk-incidents.mjs', ['desk-incidents.mjs', 'text/javascript; charset=utf-8']],
   ['/desk-usage.mjs', ['desk-usage.mjs', 'text/javascript; charset=utf-8']],
   ['/desk-product.mjs', ['desk-product.mjs', 'text/javascript; charset=utf-8']],
   ['/desk-voices.mjs', ['desk-voices.mjs', 'text/javascript; charset=utf-8']],

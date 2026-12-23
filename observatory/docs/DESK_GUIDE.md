@@ -30,6 +30,12 @@ version has 20 views. A site that sends no version name gets one row, since its 
 cannot be told apart. Errors come from visitors who allow diagnostics, page views from
 visitors who allow counts.
 
+Below the alerts, **What broke in the last 30 days** lists past outages: the first failed
+check, when the third failure in a row made the Desk notice, when checks passed again, and
+how long that was. Times are only as exact as the 15-minute check. Stretches without any
+check are listed too, since an outage could have been missed then. It is a record to look
+back on and sends nothing.
+
 In the Signal inbox, open evidence before marking an observation reviewed.
 Acknowledgements last seven days and snoozes one hour, on this browser only.
 Changed evidence resurfaces because review keys include an evidence fingerprint.

@@ -178,6 +178,8 @@ table{border-collapse:collapse;width:100%;font-size:14px}
 th{font:650 12px/1.4 var(--sans);color:var(--muted);background:var(--panel2);letter-spacing:.05em;text-transform:uppercase;text-align:left;padding:12px 16px;border-bottom:1px solid var(--line);white-space:nowrap}
 td{padding:13px 16px;border-bottom:1px solid var(--line);vertical-align:middle}
 .versions td{white-space:nowrap}
+.versions~*{margin-top:12px}
+.signal-list+.panel,.empty+.panel{margin-top:22px}
 tr:last-child td{border-bottom:0}
 tbody tr:hover{background:var(--panel2)}
 th.right,td.right{text-align:right}

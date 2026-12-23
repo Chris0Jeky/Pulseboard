@@ -19,7 +19,7 @@ TOKEN = os.environ.get('READ_TOKEN', 'desk-browser-test-only-' + '0' * 40)
 
 def offline_html():
     html = (PUBLIC / 'index.html').read_text()
-    source = '\n'.join((PUBLIC / name).read_text() for name in ['desk-dialog.mjs', 'desk-model.mjs', 'desk-product.mjs', 'desk-demo.mjs', 'desk-bridge.mjs', 'desk-operations.mjs', 'desk-network.mjs', 'desk-release.mjs', 'desk-usage.mjs',
+    source = '\n'.join((PUBLIC / name).read_text() for name in ['desk-dialog.mjs', 'desk-model.mjs', 'desk-product.mjs', 'desk-demo.mjs', 'desk-bridge.mjs', 'desk-operations.mjs', 'desk-network.mjs', 'desk-release.mjs', 'desk-incidents.mjs', 'desk-usage.mjs',
                                                       'desk-voices.mjs', 'products/alibi.mjs', 'products/index.mjs', 'dashboard.mjs'])
     # Preserve the new module's private scope in the legacy offline concatenation harness.
     handoff = re.sub(r'^import .*?;\n', '', (PUBLIC / 'desk-handoff-export.mjs').read_text(), flags=re.M)
@@ -195,6 +195,8 @@ async def run(args):
         assert await page.locator('#view .state-chip.down').count() == 0
         await page.locator('#replay').fill('1')
         assert await page.locator('#view .state-chip.down').count() == 1
+        await page.locator('[data-view=signals]').click()
+        await expect(page.locator('.incidents tbody tr').first).to_contain_text('Alibi')
         results.append('versions per site and incident replay')
         # Number keys switch views only outside form controls; the replay slider still has focus here.
         await page.locator('#page-title').focus()
@@ -372,6 +374,32 @@ async def run(args):
         await expect(page.locator('#view tbody tr').nth(1)).to_contain_text('Too few views')
         await page.locator('[data-view=overview]').click()
         results.append('Overview shows live counts, names a silent site and shows a refused read as a dash')
+        # The stub answers the journal with the portfolio first: a refused read says so and never reads as a quiet month.
+        await page.locator('[data-view=signals]').click()
+        journal = page.locator('.panel').filter(has=page.get_by_role('heading', name='What broke in the last 30 days'))
+        await expect(journal).to_contain_text('Unexpected incident contract')
+        await expect(journal).not_to_contain_text('No site failed')
+        await page.evaluate('''() => { const others = window.fetch; window.deskTestJournal = 0; window.fetch = async (url, init) => {
+          if (String(url) !== '/v1/incidents') return others(url, init);
+          window.deskTestJournal++;
+          const end = Date.now(), at = hours => end - hours * 3600000;
+          return Response.json({ schema: 'pulseboard.incidents/1', rule: 'site-check/1', generatedAt: end, window: { start: end - 30 * 86400000, end, days: 30, timezone: 'UTC' },
+            sites: ['alibi', 'mdviewer'].map(id => ({ id, checks: 90, firstCheck: at(700), lastCheck: end, brief: id === 'alibi' ? 0 : 2 })),
+            incidents: [{ project: 'alibi', lastGood: at(50.25), firstBad: at(50), noticed: at(49.5), failed: 6, lastBad: at(48), back: at(47.75), confirmed: at(47.5) }],
+            gaps: [{ from: at(30), to: at(20), sites: ['alibi', 'mdviewer'] }], omitted: 0 });
+        }; }''')
+        await page.locator('#refresh').click()
+        await expect(journal.locator('tbody tr')).to_have_count(1)
+        await expect(journal.locator('tbody tr')).to_contain_text('2 h 15 min')
+        await expect(journal).to_contain_text('MDviewer 2')
+        await expect(journal).to_contain_text('all sites')
+        # The kept copy is shown again without another read until it is old, asked for, or an outage starts or ends.
+        await page.locator('[data-view=overview]').click()
+        await page.locator('[data-view=signals]').click()
+        await expect(journal.locator('tbody tr')).to_have_count(1)
+        assert await page.evaluate('window.deskTestJournal') == 1
+        await page.locator('[data-view=overview]').click()
+        results.append('past outages: a refused read is not a quiet month, and the journal is kept between visits')
         await page.evaluate('window.deskTestStatus = 503')
         await page.locator('#refresh').click()
         await expect(page.locator('#mode')).to_have_text('STALE SNAPSHOT')

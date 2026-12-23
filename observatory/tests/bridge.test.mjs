@@ -102,6 +102,7 @@ test('all served desk assets exist and stay within a small static transfer budge
   // and its Content section (2026-09-27; measured 231/75.2 KiB, desk-voices.mjs 17.5/6.3 KiB). Raise again only for a
   // concrete interaction. The pinned operation inspector (2026-10-07) adds its v3 details, review navigation
   // and synthetic fixture: measured 245.9 KiB raw / 80.7 KiB gzip; no dependency or extra read is added.
-  assert.ok(bytes.reduce((n, b) => n + b.length, 0) < 256 * 1024, 'Desk assets exceed 256 KiB raw');
-  assert.ok(bytes.reduce((n, b) => n + gzipSync(b).length, 0) < 84 * 1024, 'Desk assets exceed 84 KiB gzip');
+  // The past-outage journal on Alerts (2026-12-23): measured 261.0/86.3 KiB, 8 KiB of it the journal.
+  assert.ok(bytes.reduce((n, b) => n + b.length, 0) < 272 * 1024, 'Desk assets exceed 272 KiB raw');
+  assert.ok(bytes.reduce((n, b) => n + gzipSync(b).length, 0) < 90 * 1024, 'Desk assets exceed 90 KiB gzip');
 });
