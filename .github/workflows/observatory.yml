@@ -1,10 +1,10 @@
 name: Observatory kit
 on:
   pull_request:
-    paths: ['observatory/**', '.github/workflows/observatory.yml', '.github/workflows/collector-canary.yml', '.github/workflows/sync-sites.yml']
+    paths: ['observatory/**', '.github/workflows/observatory.yml', '.github/workflows/collector-canary.yml', '.github/workflows/set-summary-key.yml', '.github/workflows/sync-sites.yml']
   push:
     branches: [main]
-    paths: ['observatory/**', '.github/workflows/observatory.yml', '.github/workflows/collector-canary.yml', '.github/workflows/sync-sites.yml']
+    paths: ['observatory/**', '.github/workflows/observatory.yml', '.github/workflows/collector-canary.yml', '.github/workflows/set-summary-key.yml', '.github/workflows/sync-sites.yml']
   workflow_dispatch:
 permissions:
   contents: read

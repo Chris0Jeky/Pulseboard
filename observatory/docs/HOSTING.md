@@ -252,7 +252,7 @@ steps below read or change. Replacing or revoking one leaves the other working. 
 One program makes, replaces and revokes them: `pulseboard-key` in the estate-console repository, run on the computer and
 under the Windows account the console runs as. It picks the secret by the computer's name and refuses a computer it does not
 know. It needs `gh` signed in with write access to this repository, and no Cloudflare sign-in. It never prints the value.
-A console from before 23 December 2026 cannot say whose key to set, so GitHub refuses its run and the Worker is unchanged:
+A console from before there was a key per computer cannot say whose key to set, so GitHub refuses its run and the Worker is unchanged:
 update the console first.
 
 - **Make or replace:** `py -3 -m estate_console pulseboard-key make`. It makes a random value in memory, pipes it to the
