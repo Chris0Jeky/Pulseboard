@@ -122,6 +122,14 @@ test('each summary key is replaced without touching the other', withDB(async DB 
   assert.deepEqual(await status({ SUMMARY_READ_TOKEN: laptop, SUMMARY_READ_TOKEN_DESKTOP: 'x'.repeat(40) }), [200, 401]);
   assert.deepEqual(await status({ SUMMARY_READ_TOKEN: 'x'.repeat(40), SUMMARY_READ_TOKEN_DESKTOP: desktop }), [401, 200]);
 }));
+test('the summary key workflow writes each computer to its own secret and has no default', () => {
+  const text = readFileSync(new URL('../../.github/workflows/set-summary-key.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.deepEqual([...text.matchAll(/^ +(\w+)\) name=(\w+) ;;$/gm)].map(m => [m[1], m[2]]),
+    [['laptop', 'SUMMARY_READ_TOKEN'], ['desktop', 'SUMMARY_READ_TOKEN_DESKTOP']]);
+  assert.match(text, /secret put "\$name" --env=""/);
+  assert.match(text, /options: \[laptop, desktop\]\n +required: true\n/);
+  assert.doesNotMatch(text, /^ +default:/m);
+});
 test('funnel counts ordered sessions, not ratios of independent event totals', withDB(async DB => {
   const session = crypto.randomUUID();
   await handle(request([event({ session, seq: 1, event: 'action.completed' }), event({ session, seq: 2, event: 'action.requested' })]), env(DB));
