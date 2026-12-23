@@ -338,9 +338,35 @@ async def run(args):
         assert await page.locator('#token').input_value() == ''
         await page.locator('[data-view=overview]').click()
         await expect(page.locator('#page-title')).to_have_text('Overview')
+        # The stub answers every read with the portfolio, so the counts read is refused: a dash, never a zero.
+        views = page.locator('.stat').filter(has=page.get_by_text('Page views', exact=True))
+        await expect(views).to_contain_text('Unexpected activity contract')
+        await expect(views.locator('.stat-value')).to_have_text('\u2014')
+        await page.evaluate('''() => { const portfolio = window.fetch; window.fetch = async (url, init) => {
+          if (!String(url).startsWith('/v1/activity')) return portfolio(url, init);
+          const today = Date.now(), day = back => new Date(today - back * 86400000).toISOString().slice(0, 10);
+          return Response.json({ schema: 'pulseboard.activity/1', generatedAt: today, window: { startDay: day(6), endDay: day(0), days: 7, timezone: 'UTC', partialToday: true },
+            projects: window.deskTestUncounted ? [{ id: 'alibi', admitted: false, events: [], daily: [] }] : [{ id: 'alibi', admitted: true, events: [{ event: 'page.view', n: 1234 }, { event: 'puzzle.started', n: 7 }], daily: [{ day: day(0), n: 1241, views: 1234 }] },
+              { id: 'mdviewer', admitted: true, events: [], daily: [] }] });
+        }; }''')
+        # A collector that takes no counts answers with empty, unadmitted sites: unknown, so still a dash.
+        await page.evaluate('window.deskTestUncounted = true')
+        await page.locator('#refresh').click()
+        await expect(views).to_contain_text('takes counts from no site yet')
+        await expect(views.locator('.stat-value')).to_have_text('\u2014')
+        await expect(page.locator('.project-name').filter(has_text='Alibi')).to_contain_text('Counts not admitted')
+        await page.evaluate('window.deskTestUncounted = false')
+        await page.locator('#refresh').click()
+        await expect(views.locator('.stat-value')).to_have_text('1,234')
+        await expect(page.locator('.stats-grid')).to_contain_text('Nothing from MDviewer')
+        await page.locator('.project-name button').filter(has_text='Alibi').click()
+        await expect(page.locator('#detail')).to_contain_text('puzzle.started \u00b7 7')
+        await page.keyboard.press('Escape')
+        results.append('Overview shows live counts, names a silent site and shows a refused read as a dash')
         await page.evaluate('window.deskTestStatus = 503')
         await page.locator('#refresh').click()
         await expect(page.locator('#mode')).to_have_text('STALE SNAPSHOT')
+        await expect(views).to_contain_text('the latest read failed')
         assert await page.locator('#view .state-chip.up').count() == 0
         # A failed refresh must not launder a last-known failure into an unremarkable "stale probe" chip.
         assert await page.locator('#view .state-chip.down').count() == 1

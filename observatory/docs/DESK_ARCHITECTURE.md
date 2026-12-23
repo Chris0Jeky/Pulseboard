@@ -24,6 +24,10 @@ The original Desk reader needed no new runtime dependency, database table or
 schema migration. The later Alibi statistics producer adds the `statistics`
 table in schema version 2; its migration is `migrations/0002-alibi-statistics.sql`.
 `src/portfolio.mjs` still consumes only the existing opt-in session event rows.
+`GET /v1/activity?days=7` (1, 7 or 14 UTC days, the same read token) returns `pulseboard.activity/1`: for every
+public project, whether its counts are admitted, its totals per event, and its counts and page views per day. The
+Overview reads it so that seven sites cost one read. It carries no route, release or dimension, and a local-only
+project is absent rather than zero.
 The separate `GET /v1/statistics/<project>?days=7` read (any registered public project since #102; 1, 7, 14, 30 or 90 UTC
 calendar days since collector v4) authenticates with the Desk read token, reads only daily aggregate rows,
 and returns `pulseboard.statistics/4`: event, daily, route and release totals, per-day event

@@ -4,7 +4,7 @@
 
 **A private desk for a small portfolio: bounded signals, explicit gaps, and a next check that still carries its source, window and limits.**
 
-<p align="center"><img src="docs/assets/desk-overview-sample.png" alt="The Pulseboard Desk's Overview page with the Release wobble sample loaded: a label reading Synthetic demo, buttons to change or exit the sample, four summary figures (7 of 8 sites with session events, 3 things needing a look, 8,204 sessions, 95.4% of actions succeeded), two open alerts about the site Alibi, and a chart of session events per day." width="100%"></p>
+<p align="center"><img src="docs/assets/desk-overview-sample.png" alt="The Pulseboard Desk's Overview page with the Release wobble sample loaded: a label reading Synthetic demo, buttons to change or exit the sample, four summary figures (5 of 7 site checks passing, 3 things needing a look, 1,180 page views, 7 of 7 sites sending counts), two open alerts about the site Alibi, and a chart of page views per day." width="100%"></p>
 
 The Desk's Overview with a sample loaded. Every number in the picture is invented, not measured from any site.
 
@@ -51,7 +51,7 @@ What the Desk actually serves, from `observatory/public/index.html` and `observa
 
 | Surface | What you get |
 | --- | --- |
-| Overview, Alerts, Releases, Connections | Portfolio register, rule matches with evidence, release cohorts, and connections to protected reads. Keyboard: `1`–`4`, `/` to find a site, Ctrl/Cmd-K for the palette. |
+| Overview, Alerts, Releases, Connections | Site checks, page views and main action per site, rule matches with evidence, release cohorts, and connections to protected reads. Keyboard: `1`–`4`, `/` to find a site, Ctrl/Cmd-K for the palette. |
 | Usage (`5`) | Aggregate counts by event, route and release, plus separate per-dimension totals. Questions are leads from independent counts, not per-player rates. |
 | Product (`6`) | Journeys for one tab session, web vitals as a p75 per route, error groups, and an explorer that reads raw events only when you ask. Alibi has a puzzle panel. |
 | Voices (`7`) | Written feedback, survey answers and puzzle ratings that a player chose to send. Text is rendered as text. |
@@ -101,7 +101,7 @@ flowchart TB
   voices -->|"POST /v1/feedback/{project}"| worker
   voices -->|"PUT /v1/survey/{project}"| worker
   sdk -->|"GET /v1/consent region hint"| worker
-  ui -->|"Bearer reads: /v1/portfolio /v1/statistics /v1/product /v1/voices"| worker
+  ui -->|"Bearer reads: /v1/portfolio /v1/activity /v1/statistics /v1/product /v1/voices"| worker
   ui --> runner
 ```
 

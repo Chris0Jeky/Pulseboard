@@ -76,11 +76,10 @@ export function buildSignals(snapshot, now = Date.now(), refreshFailed = false) 
     'Current readings are unknown. Everything shown comes from the last reading that worked.',
     { generatedAt: snapshot.generatedAt, lastKnown: true }, 'Reconnect before trusting any number as current.');
   for (const p of snapshot.projects) {
-    if (snapshot.collectionEnabled && p.collectionEligible && !p.collectionAdmitted) {
-      const retainedEvents = p.totals.events;
-      const detail = retainedEvents === 0
-        ? 'This site is not in the detailed session-event pilot, so its zero on the Overview does not mean no traffic. Counts and product events are separate: the Usage and Product pages show whether this site sends them.'
-        : `${retainedEvents} older session events are in this window, but the collector no longer accepts detailed session events from this site. The Usage and Product pages show whether it sends counts and product events.`;
+    // Sites send counts and product events. No session events is the normal state, so only leftovers from an older setup are worth a note.
+    const retainedEvents = p.totals.events;
+    if (snapshot.collectionEnabled && p.collectionEligible && !p.collectionAdmitted && retainedEvents > 0) {
+      const detail = `${retainedEvents} older session events are in this window, but the collector no longer accepts detailed session events from this site. The Usage and Product pages show whether it sends counts and product events.`;
       add(p, 'collection.not_admitted', 'note', `${p.label} sends no detailed session events`, detail,
         { collectionEnabled: true, collectionEligible: true, collectionAdmitted: false, retainedEvents },
         'Nothing to do here. Check its Usage page; detailed session events would need an owner decision and its id in COLLECT_PROJECTS.');
@@ -129,7 +128,7 @@ export function buildSignals(snapshot, now = Date.now(), refreshFailed = false) 
         `${p.label}: unmatched ${operation.id} outcomes${suffix}`,
         `${unmatched.completed} completed and ${unmatched.failed} failed events did not resolve a matching start. These are not extra failed attempts; missing starts, sequence ties, extra terminals or route changes can explain them.`, pairing,
         refreshFirst + 'Inspect hook ordering, sequence and route/release boundaries. This legacy session-event read does not prove current product-journey coverage.', 'operation-evidence/1');
-      if (p.collectionAdmitted && operation.attempts === 0) add(p, `operation.${operation.id}.no_evidence`, 'note',
+      if (p.collectionAdmitted && p.totals.events > 0 && operation.attempts === 0) add(p, `operation.${operation.id}.no_evidence`, 'note',
         `${p.label}: no ${operation.id} attempts reported`,
         'No attempts is unknown, not healthy: nobody may have tried, or the reporting may be broken.', evidence,
         'Try it yourself with consent given, then check it arrives.');
@@ -165,16 +164,20 @@ export function reviewState(signal, reviews, now = Date.now()) {
   return review.state === 'acknowledged' ? 'acknowledged' : review.state === 'snoozed' ? 'snoozed' : 'open';
 }
 /** `stale` means the last refresh failed: the snapshot below is last-good history, not a current reading. */
-export function makeBrief(snapshot, signals, stale = false) {
+export function makeBrief(snapshot, signals, stale = false, activity = null, activityFailed = false) {
   const projects = snapshot.projects;
   const eligible = projects.filter(project => project.collectionEligible).length;
   const admitted = projects.filter(project => project.collectionAdmitted).length;
+  const sessions = sum(projects, p => p.totals.sessions);
   const mode = snapshot.mode === 'demo' ? 'SYNTHETIC DEMO' : 'PRIVATE AGGREGATE SNAPSHOT';
   return [`# Pulseboard field note`, '', `${mode}. Generated ${new Date(snapshot.generatedAt).toISOString()}.`,
     ...(stale === true ? ['REFRESH FAILED. Last-good snapshot; current health unknown.'] : []),
     `Window: ${new Date(snapshot.window.start).toISOString()} to ${new Date(snapshot.window.end).toISOString()} (end exclusive).`,
-    '', `${projects.length} projects. ${sum(projects, p => p.totals.sessions)} reported sessions, not verified people.`,
-    `Collection switch: ${snapshot.collectionEnabled ? 'enabled' : 'disabled'}. Browser admission: ${admitted}/${eligible} eligible projects. ${signals.length} rule observations.`, '',
+    '', `${projects.length} projects.`,
+    activity?.projects.some(p => p.admitted || p.daily.length) ? `${sum(activity.projects, p => sum(p.daily, d => d.views))} page views counted, not verified people, from ${activity.window.startDay} to ${activity.window.endDay} (UTC days, the last one partial). Counts read ${new Date(activity.generatedAt).toISOString()}${activityFailed ? '; the latest read failed' : ''}.`
+      : 'No page-view counts for this window.',
+    ...(sessions > 0 ? [`${sessions} legacy sessions reported.`] : []),
+    `Collection switch: ${snapshot.collectionEnabled ? 'enabled' : 'disabled'}. Legacy session-event admission: ${admitted}/${eligible} eligible projects. ${signals.length} rule observations.`, '',
     ...signals.flatMap(s => [`## ${s.title}`, s.detail, `Evidence: ${JSON.stringify(s.evidence)}`, `Next check: ${s.next}`, '']),
     '## Reading limits', ...snapshot.limitations.map(x => `- ${x}`), '',
     'This is an operator note, not an instruction to merge, deploy, page anyone, or publish private data.', ''].join('\n');

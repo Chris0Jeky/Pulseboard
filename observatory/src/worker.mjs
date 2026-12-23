@@ -4,6 +4,7 @@ import { validateBatch, readBounded, monitorTransition, monitorState, interval }
 import { validateStatBatch, statAdmission, batchDimensions, serverDimensions, CAPPED_DIMENSIONS, DIMENSION_CAP, SENTINELS } from './stat-contract.mjs';
 import { validateProductBatch, redactProps, consentRegion, PRODUCT_DEFAULT_LIMIT, PRODUCT_GLOBAL_LIMIT, PRODUCT_GLOBAL_KEY, PRODUCT_NAME } from './product-contract.mjs';
 import { readStatistics, READ_WINDOWS, AGGREGATE_RETENTION_DAYS } from './statistics.mjs';
+import { readActivity } from './activity.mjs';
 import { readProduct, readProductEvents, EVENTS_DEFAULT_LIMIT } from './product.mjs';
 import { readVoices } from './voices.mjs';
 import { readPortfolio, WINDOWS, VERSIONS } from './portfolio.mjs';
@@ -178,6 +179,15 @@ export async function handle(request, env) {
       const admission = collectionAdmission(env);
       if (!admission.valid) return json({ error: 'invalid_collection_configuration', invalid: admission.invalid }, 503);
       return json(await readPortfolio(env.DB, { days: Number(value), version: Number(version), collectionEnabled: admission.enabled, admittedProjects: admission.admitted }));
+    }
+    // One read for the Overview: every site's counts, so it does not need one statistics read per site.
+    if (url.pathname === '/v1/activity' && request.method === 'GET') {
+      if (!await authorized(request, env.READ_TOKEN)) return json({ error: 'unauthorized' }, 401);
+      const days = readWindow(url);
+      if (!WINDOWS.includes(days)) return json({ error: 'window', allowedDays: WINDOWS }, 400);
+      const admission = collectionAdmission(env);
+      if (!admission.valid) return json({ error: 'invalid_collection_configuration', invalid: admission.invalid }, 503);
+      return json(await readActivity(env.DB, { days, admittedProjects: admission.enabled ? statAdmission(env) : [] }));
     }
     const readMatch = /^\/v1\/statistics\/([a-z0-9-]{1,64})$/.exec(url.pathname);
     if (readMatch && request.method === 'GET') {

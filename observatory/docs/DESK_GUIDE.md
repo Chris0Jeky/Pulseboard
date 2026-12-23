@@ -13,9 +13,15 @@ invented incident change. **Missing readings** makes freshness the problem;
 **Event pressure** shows admission limits. Demo allowance values are invented
 configuration, not the live registry's current limits.
 
-The overview contains whole-portfolio KPIs. Search filters the project register
-and signal views, not those portfolio totals. The project register can be sorted
-by name, attention or admitted events. Small screens scroll the table internally.
+The overview shows how many site checks pass, what needs a look, page views per
+UTC day and which measured sites sent no counts. Page views come from the
+aggregate counts every public site sends, re-read at most every five minutes, or
+at once with Refresh. A count that was never read, or that the collector does not
+take, shows as a dash, never as zero. When a later read fails the previous counts
+stay, marked with their read time.
+Search filters the project register and signal views, not those portfolio totals.
+The project register can be sorted by name, attention or page views. A site name
+opens its details, with a button to its Usage page. Small screens scroll the table internally.
 The charts also expose their daily counts as an accessible table.
 
 In the Signal inbox, open evidence before marking an observation reviewed.
@@ -33,8 +39,8 @@ into "All others" for display only; a literal `other` row is the collector's own
 cap and is shown as it arrives. Usage and Product share a site picker and their own
 window (24 hours, 7, 14, 30 or 90 days); the portfolio window is hidden there. The
 view reads the aggregate statistics endpoint only while it is open, so the
-30-second portfolio poll costs one extra read per refresh on this view and none
-elsewhere. Its "questions worth asking" are leads computed from independent
+30-second portfolio poll costs one extra read per refresh on this view (the
+Overview adds its own counts read, at most every five minutes). Its "questions worth asking" are leads computed from independent
 counts, never per-player rates. Its coverage table shows, for every registered
 site, what is measured today; a site marked "not measured" needs an owner decision
 (notice review plus a host adapter), not a code change.
