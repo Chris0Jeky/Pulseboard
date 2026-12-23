@@ -4,7 +4,7 @@ import { makeDemo, makeGithubDemo, makeProductDemo, makeProductEventsDemo, SCENA
 import { BRIDGE_MAX_BYTES, parseBridge, makePublicPulse, readLimitedJson, assertPortfolio } from './desk-bridge.mjs';
 import { READ_TIMEOUT_MS, requestPortfolio } from './desk-network.mjs';
 import { operationReading, operationPanel } from './desk-operations.mjs';
-import { requestActivity, assertActivity, activityReading, activityDays, makeActivityDemo, requestStatistics, assertStatistics, usageReading, usageQuestions, makeStatisticsDemo, foldTop, hourSeries, STATISTICS_MAX_BYTES, USAGE_WINDOWS } from './desk-usage.mjs';
+import { requestActivity, assertActivity, activityReading, activityDays, activityOutdated, makeActivityDemo, requestStatistics, assertStatistics, usageReading, usageQuestions, makeStatisticsDemo, foldTop, hourSeries, STATISTICS_MAX_BYTES, USAGE_WINDOWS } from './desk-usage.mjs';
 import { requestProduct, requestProductEvents, assertProduct, assertProductEvents, propertyBreakdown, vitalRating, errorCoverage, PRODUCT_MAX_BYTES, PRODUCT_EVENTS_MAX_BYTES, PRODUCT_EVENTS_LIMIT } from './desk-product.mjs';
 import { productPanel } from './products/index.mjs';
 import { requestVoices, assertVoices, makeVoicesDemo, voiceKindCounts, voiceContent, VOICE_KINDS, VOICE_CONTENT_NAMES, VOICES_MAX_BYTES } from './desk-voices.mjs';
@@ -209,7 +209,7 @@ function projectTable() {
     projects.length ? e('div', { class: 'table-shell', tabindex: '0', role: 'region', 'aria-label': 'Project register; scroll horizontally on small screens' }, content) : empty('No matches.', 'Try another project name or clear the search.'));
 }
 /** The counts that belong to the portfolio window on screen, or null: a read for another window is never shown under this one. */
-const activityNow = () => state.activity?.window.days === state.snapshot?.window.days ? state.activity : null;
+const activityNow = () => state.activity?.window.days === state.snapshot?.window.days && !activityOutdated(state.activity, state.snapshot) ? state.activity : null;
 /** The counts on screen are older than the last attempt to read them, whichever of the two reads failed. */
 const countsFailed = () => state.snapshot?.mode === 'live' && Boolean(state.errors.activity || state.stale);
 const countsMissing = a => a ? 'The collector takes counts from no site yet.' : state.errors.activity ? `${state.errors.activity} Press Refresh to try again.` : 'Reading counts…';
@@ -404,7 +404,7 @@ const readFor = view => ['overview', 'releases'].includes(view) ? 'activity' : O
 /** Read only while the Overview, Releases, Usage, Product or Voices view is open: the 30 s portfolio poll pays for one of these reads on that view alone. */
 async function readSite(kind, asked = false) {
   // Keyed by read epoch, site and window, so a read cancelled by a change or disconnect cannot leave the view stuck busy.
-  if (!kind || (kind === 'activity' && !asked && state.activityFor === state.days && Date.now() - state.activityAt < ACTIVITY_MS)) return;
+  if (!kind || (kind === 'activity' && !asked && state.activityFor === state.days && Date.now() - state.activityAt < ACTIVITY_MS && !activityOutdated(state.activity, state.snapshot))) return;
   const epoch = state.epoch, { days, project } = scope(kind), busy = state.reads[kind];
   if (!state.token || (busy?.epoch === epoch && busy.project === project && busy.days === days)) return;
   const read = { epoch, project, days }, current = () => epoch === state.epoch && days === scope(kind).days && project === scope(kind).project;

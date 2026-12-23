@@ -6,7 +6,7 @@ import { readActivity as readAny } from '../src/activity.mjs';
 import { handle } from '../src/worker.mjs';
 import { makeDemo } from '../public/desk-demo.mjs';
 import { buildSignals, makeBrief } from '../public/desk-model.mjs';
-import { requestActivity, assertActivity, activityReading, makeActivityDemo, makeStatisticsDemo, usageReading } from '../public/desk-usage.mjs';
+import { requestActivity, assertActivity, activityReading, activityOutdated, makeActivityDemo, makeStatisticsDemo, usageReading } from '../public/desk-usage.mjs';
 
 const now = Date.parse('2026-12-20T12:00:00Z'), TOKEN = 'r'.repeat(32);
 const registry = { alibi: { origin: 'https://a.example' }, quiet: { origin: 'https://q.example' }, taskdeck: {} };
@@ -97,6 +97,14 @@ test('the Desk refuses an activity read whose shape, window or totals are wrong'
   let call; requestActivity((url, init) => { call = { url, init }; }, { token: TOKEN, days: 14, signal: null });
   assert.equal(call.url, '/v1/activity?days=14&versions=1');
   assert.deepEqual([call.init.headers.authorization, call.init.cache, call.init.credentials, call.init.redirect], [`Bearer ${TOKEN}`, 'no-store', 'omit', 'error']);
+});
+
+test('counts from before UTC midnight are never shown as today', async t => {
+  const a = await readActivity(await seeded(t, rows), { days: 1, now: Date.parse('2026-12-20T23:59:00Z'), projects: registry });
+  assert.equal(activityOutdated(a, { generatedAt: Date.parse('2026-12-20T23:59:59Z') }), false);
+  assert.equal(activityOutdated(a, { generatedAt: Date.parse('2026-12-21T00:00:01Z') }), true);
+  assert.equal(activityOutdated(a, { generatedAt: Date.parse('2026-12-19T23:59:59Z') }), false, 'counts read just after the snapshot are newer, not outdated');
+  assert.equal(activityOutdated(null, null), false);
 });
 
 test('sample activity is valid and agrees with the sample Usage page', () => {
