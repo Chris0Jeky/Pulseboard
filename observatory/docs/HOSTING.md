@@ -262,7 +262,9 @@ Cloudflare sign-in. It never prints the value.
   vault entry goes. With a Cloudflare sign-in, `npx wrangler secret delete SUMMARY_READ_TOKEN --env=""` does the same
   for the Worker.
 - **After `npx wrangler rollback`:** an older Worker version brings back the secret it had, so a replaced or revoked key
-  can work again. Run `make` or `revoke` once more.
+  can work again. Wrangler refuses to change a secret while the latest version is not the deployed one (error 10215), so
+  first get a new version deployed (merge the fix, or run "Deploy observatory" by hand), then run `make` or `revoke`
+  once more. Until both are done the old key opens the summary. Not rehearsed.
 
 ## Read token: rotate, copy, recover
 
