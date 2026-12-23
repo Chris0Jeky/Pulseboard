@@ -60,13 +60,14 @@ The exact commands from `observatory/`, for an already approved D1 target, are:
 
 ```sh
 # DB must be set explicitly to the reviewed database name or id. These are manual commands.
+# The audit uses --command because a remote --file runs as an import and prints no rows (tail drops its first comment line, tr puts it on one line).
 npx --no-install wrangler d1 execute "${DB:?Set the reviewed database}" --remote --env="" \
-  --file maintenance/statistics-received-audit.sql --json
+  --command="$(tail -n +2 maintenance/statistics-received-audit.sql | tr -s '\r\n' ' ')" --json
 # Proceed only after schemaVersion is 5 or 6, invalidRows == 0, and the target/operation is approved.
 npx --no-install wrangler d1 execute "${DB:?Set the reviewed database}" --remote --env="" \
   --file maintenance/statistics-received-cleanup.sql --json
 npx --no-install wrangler d1 execute "${DB:?Set the reviewed database}" --remote --env="" \
-  --file maintenance/statistics-received-audit.sql --json
+  --command="$(tail -n +2 maintenance/statistics-received-audit.sql | tr -s '\r\n' ' ')" --json
 ```
 
 The audit emits five aggregate values, no individual timestamps. `preciseRows`

@@ -139,6 +139,7 @@ export async function handle(request, env) {
   // Held outside the try so an unexpected failure after the origin match is still readable by the calling page.
   let cors = {};
   try {
+    // The local runner serves files here. Hosted files skip the Worker and take the same headers from public/_headers.
     if (['GET', 'HEAD'].includes(request.method) && assets.has(url.pathname) && env.ASSETS) {
       const response = await env.ASSETS.fetch(request);
       const h = new Headers(response.headers);

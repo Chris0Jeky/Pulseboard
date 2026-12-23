@@ -197,6 +197,45 @@ the run summary names the new version.
   roll back with `npx wrangler rollback` (see the rollback limits in the usage plan v2 receipt below).
 - Admission lists in `wrangler.jsonc` still change only by owner decision; the workflow deploys whatever `main` holds.
 
+## Backup and restore
+
+**Not rehearsed on production yet** (written 2026-12-23; the machine that wrote it has no Wrangler login). The export,
+load and count steps were run against a local database only. Write each drill's date and both rows of counts here.
+
+D1 Time Travel is the backup: always on, nothing to set up, and it goes back 7 days on Workers Free or 30 on Paid.
+It rewinds the same database in place; it cannot open a copy. All commands run from `observatory/`.
+
+**If data is lost or damaged:**
+
+1. Note the time just before the damage, in UTC, and look up that point. This changes nothing:
+   `npx wrangler d1 time-travel info pulseboard-observatory --timestamp="2026-12-23T08:00:00Z"`
+2. Restore it. Everything written after that point is lost, and reads fail while it runs, so get the owner's yes first:
+   `npx wrangler d1 time-travel restore pulseboard-observatory --timestamp="2026-12-23T08:00:00Z"`
+3. Keep the bookmark it prints: restoring to that bookmark undoes the restore.
+4. Check that `/readyz` answers 200 with the schema the Worker expects. A restore to before a migration also rewinds
+   the schema, so apply that migration again. Retention runs on the next 15-minute tick.
+
+**Drill, every 90 days, about ten minutes.** Production is only read, but an export blocks other requests while it
+runs, so pick a quiet hour. The file holds players' written feedback: keep it outside the repository and any synced
+folder, and delete it at the end.
+
+1. Count production's rows. Use `--command` as written: with `--remote --file`, Wrangler runs an import, which takes the
+   database offline and prints no rows.
+
+   ```sh
+   npx wrangler d1 execute pulseboard-observatory --remote --env="" --command "SELECT (SELECT version FROM schema_version WHERE id=1) AS schema, (SELECT COUNT(*) FROM events) AS events, (SELECT COUNT(*) FROM statistics) AS statistics, (SELECT COUNT(*) FROM statistics_dimensions) AS dimensions, (SELECT COUNT(*) FROM product_events) AS product_events, (SELECT COUNT(*) FROM voice_feedback) AS feedback, (SELECT COUNT(*) FROM voice_survey) AS surveys, (SELECT COUNT(*) FROM probe_history) AS probe_history"
+   ```
+2. `npx wrangler d1 export pulseboard-observatory --remote --env="" --output <temp folder>/pulseboard.sql`
+3. `npx wrangler d1 execute pulseboard-observatory --local --persist-to <temp folder>/restored --file <temp folder>/pulseboard.sql`
+4. Run the command from step 1 on the copy: replace `--remote --env=""` with `--local --persist-to <temp folder>/restored`.
+5. Compare the two rows. `schema` must match; the counts may differ only by what arrived between steps 1 and 2.
+6. Rehearse the rewind on the scratch database, never on production: add `--env preview` and use
+   `pulseboard-observatory-scratch` in the restore commands above, after writing one row you expect to disappear.
+7. Delete the temp folder.
+
+**Worker rollback** is separate: `npx wrangler rollback` puts back the previous Worker and its files but never touches
+D1. It has not been exercised on production either; the schema limits are in the usage plan v2 receipt below.
+
 ## Summary token: a narrow key for the estate console
 
 `SUMMARY_READ_TOKEN` is an optional Worker secret of at least 32 characters. It opens `GET /v1/summary` and nothing

@@ -1,0 +1,2 @@
+# Used by adapters/receive-handoff.mjs, not by the Desk page; it was never served.
+desk-handoff.mjs
