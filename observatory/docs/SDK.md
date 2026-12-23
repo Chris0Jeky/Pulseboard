@@ -135,7 +135,8 @@ permission.
 
 At mount the bar is inserted as the first child of `<body>`: a `role="region"` line reading "**Beta** —
 thanks for helping test <label>. We collect usage and diagnostics to improve it; no names, emails or IPs."
-with **Choose** and **OK** buttons. OK records every category on. Choose opens three labelled switches in
+with **Choose** and **OK** buttons beside it, stacked on a narrow screen (75 to 79 px tall at 375 px wide;
+`tests/notice-browser.py` holds the limit for every site). OK records every category on. Choose opens three labelled switches in
 place, each with a one-line description, plus **Save** and **Turn all off**. Once a choice is recorded the
 bar is replaced by a small **Beta** button fixed bottom-left (or rendered inside an element carrying
 `data-pulseboard-slot`) that reopens the switches; Escape closes them and returns focus to the pill.
