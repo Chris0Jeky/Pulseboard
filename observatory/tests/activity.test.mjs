@@ -111,5 +111,5 @@ test('the summary carries the Desk\'s own alerts and page views, and null for a 
   assert.deepEqual(body.attention.map(a => [a.project, a.rule, a.severity]), [['alibi', 'monitor.down', 'critical'], ['mdviewer', 'monitor.stale', 'warning']]);
   assert.deepEqual(Object.keys(body.attention[0]), ['project', 'label', 'rule', 'severity', 'title', 'detail', 'next']);
   const off = await (await get({ COLLECT_ENABLED: 'false' })).json();
-  assert.equal(off.projects.find(p => p.id === 'alibi').views, null);
+  assert.deepEqual(['alibi', 'wealthlens'].map(id => off.projects.find(p => p.id === id).views), [5, null], 'kept counts stay readable; none taken is unknown');
 });

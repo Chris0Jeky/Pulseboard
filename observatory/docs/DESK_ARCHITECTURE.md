@@ -181,8 +181,9 @@ bound is about 91 MB a year and 200 new survey rows a day about 80 MB, next to p
 `/v1/summary` is the read for other tools: the estate console holds a key that opens this route only
 (`SUMMARY_READ_TOKEN`, `HOSTING.md`). It covers seven days. `attention` lists the Desk's own warnings and critical
 alerts (`project`, `label`, `rule`, `severity`, `title`, `detail`, `next`; never notes), worked out on the server by the
-same `buildSignals` the browser runs. Each project carries `views`, its page views, `null` when the site is not measured
-here, and `lastCounted`, the last UTC day with a count. Its original session-level flow stays for compatibility; do not
+same `buildSignals` the browser runs. Reviews and snoozes live in one browser, so `attention` ignores them. Each project carries `views`, its
+page views, `null` when no counts are taken or kept for it, and `lastCounted`, the last UTC day with a count inside the
+seven days, else `null`. Its original session-level flow stays for compatibility; do not
 combine that with the `/v1/portfolio` flow as if they shared a denominator.
 
 ## GitHub development evidence
