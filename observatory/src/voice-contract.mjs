@@ -22,7 +22,7 @@ export const VOICE_GLOBAL_LIMIT = 100;
 export const VOICE_GLOBAL_KEY = '*:voice';
 /** Surveys and ratings have their own keys, so a busy day of rating taps cannot refuse a written message (#150).
  *  Updates replace rows in place; if every write were a new row with a full Latin comment (about 1 KB), 200 x 1 KB x
- *  400 days is about 80 MB. A rating row is about 0.4 KB. */
+ *  400 days is about 80 MB. A rating row is about 0.4 KB. Three-byte text is larger (docs/VOICES.md). */
 export const SURVEY_GLOBAL_LIMIT = 200;
 export const SURVEY_GLOBAL_KEY = '*:survey';
 export const FEEDBACK_KINDS = Object.freeze(['bug', 'idea', 'puzzle', 'praise', 'other']);

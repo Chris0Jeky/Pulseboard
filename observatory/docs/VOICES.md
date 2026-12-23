@@ -289,7 +289,9 @@ year of feedback at about 100 × 2.5 KB × 365 ≈ 91 MB. Survey and rating upda
 storage. A new rating row is about 0.4 KB and a survey row with a full 500-character Latin comment about 1 KB (measured
 in SQLite, 2026-12-23; about 2.2 KB for three-byte scripts), so the global `*:survey` key of 200 writes a day bounds 400
 days at about 200 × 1 KB × 400 ≈ 80 MB even if every write were a new row. Together with product events that is about
-480 MB. The per-project default of 300 is the contract's; while the global keys are lower they bind first. Raise any of
+480 MB for Latin text. It is an estimate, not a guarantee: a year of full-length three-byte text at both caps would be
+about 219 + 176 MB, and with product events at their cap about 705 MB (feedback alone already passed 500 MB that way).
+The survey limit was sized from these row sizes, not from D1's reported size, which was not read. The per-project default of 300 is the contract's; while the global keys are lower they bind first. Raise any of
 them only after measuring D1's reported size or moving to a paid plan.
 
 ## Retention
