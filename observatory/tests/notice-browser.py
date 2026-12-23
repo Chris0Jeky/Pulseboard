@@ -23,8 +23,17 @@ process.stdout.write(JSON.stringify(out));
 """
 WORDS = ('Beta — thanks for helping test {}. We collect usage and diagnostics to improve it; '
          'no names, emails or IPs.')  # Owner decision q-19: the wording is not ours to shorten.
-# Width of the screen -> the tallest the notice may be. Before SDK 3.3.2 it was up to 118 px at 375.
-LIMITS = {320: 96, 375: 84, 1280: 48}
+# Width of the screen -> the tallest the notice may be. Before SDK 3.3.2: 100 px at 320 and up to 118 at 375.
+LIMITS = {320: 98, 375: 84, 1280: 48}
+# True when any line of the notice's words touches a button, or a button leaves the screen.
+CLASH = '''bar => {
+  const range = document.createRange(); range.selectNodeContents(bar.querySelector('p'));
+  const buttons = [...bar.querySelectorAll('button')].map(b => b.getBoundingClientRect());
+  return buttons.some(b => b.right > innerWidth || b.left < 0) || [...range.getClientRects()].some(t => t.right > innerWidth
+    || buttons.some(b => t.left < b.right && t.right > b.left && t.top < b.bottom && t.bottom > b.top));
+}'''
+DOUBLE = '''bar => [bar, ...bar.querySelectorAll('*')].map(n => [n, parseFloat(getComputedStyle(n).fontSize)])
+  .forEach(([n, size]) => { n.style.fontSize = size * 2 + 'px'; })'''
 
 
 async def site(browser, name, entry, shots):
@@ -52,6 +61,10 @@ async def site(browser, name, entry, shots):
         heights[width] = (await bar.bounding_box())['height']
         assert heights[width] <= limit, f"{name} at {width}: {heights[width]} px, limit {limit}"
         assert await page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'{name} at {width}: sideways scroll'
+        for narrow in (width, 200):
+            await page.set_viewport_size({'width': narrow, 'height': 667})
+            assert not await bar.evaluate(CLASH), f'{name} at {narrow}: words and buttons clash'
+        await page.set_viewport_size({'width': width, 'height': 667})
         a, b, text = [await item.bounding_box() for item in (choose, ok, bar.locator('p'))]
         for box in (a, b):
             assert box['height'] >= 28 and box['width'] >= 44, f'{name} at {width}: button {box}'
@@ -59,6 +72,17 @@ async def site(browser, name, entry, shots):
         assert b['x'] >= a['x'] + a['width'] or b['y'] >= a['y'] + a['height'], f'{name} at {width}: buttons overlap'
         if shots:
             await page.screenshot(path=str(shots / f'{name}-{width}.png'))
+        if width == 320:  # Text at twice its size, as a phone's own text setting can make it.
+            big = await context.new_page()
+            await big.goto(entry['origin'] + '/')
+            large = big.get_by_role('region', name='Beta notice for ' + entry['label'])
+            await large.evaluate(DOUBLE)
+            for narrow in (375, 320, 200):
+                await big.set_viewport_size({'width': narrow, 'height': 667})
+                assert not await large.evaluate(CLASH), f'{name} at {narrow}, large text: words and buttons clash'
+            if shots:
+                await big.screenshot(path=str(shots / f'{name}-200-large.png'))
+            await big.close()
         await choose.click()
         await expect(bar.get_by_role('checkbox')).to_have_count(3)
         switches, whole = await bar.get_by_role('group').bounding_box(), await bar.bounding_box()

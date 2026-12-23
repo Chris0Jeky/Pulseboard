@@ -815,11 +815,12 @@ export function createPulseboard(config, runtime = globalThis) {
       width: '100%', boxSizing: 'border-box', borderBottom: '1px solid #374151' });
     bar.setAttribute('role', 'region');
     bar.setAttribute('aria-label', 'Beta notice for ' + cfg.label);
-    // The buttons sit beside the text. On a narrow screen their box gives way first (its large flex-shrink), so they
-    // stack in one column there instead of taking a line of their own under the text.
-    const line = el('div', 'pb-line', { display: 'flex', alignItems: 'center', gap: '8px' });
-    const text = el('p', 'pb-text', { margin: '0', flex: '1 1 28em', minWidth: '0', lineHeight: '1.35' });
-    const buttons = el('div', 'pb-buttons', { display: 'flex', flexWrap: 'wrap', gap: '6px', flex: '0 1000 auto' });
+    // The buttons sit beside the text: next to each other when the bar is wider than 34em, else stacked in one narrow
+    // column (the clamp jumps between the two). They go under the text only when it would have less than 9em left.
+    const line = el('div', 'pb-line', { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' });
+    const text = el('p', 'pb-text', { margin: '0', flex: '1 1 9em', lineHeight: '1.35' });
+    const buttons = el('div', 'pb-buttons', { display: 'flex', flexWrap: 'wrap', gap: '6px', minWidth: 'min-content',
+      flex: '0 0 clamp(5em, (100% - 34em) * 999, 11em)' });
     const press = { ...BUTTON, padding: '5px 8px', minWidth: '44px', flex: '1 0 auto' };
     text.append(el('strong', 'pb-beta', { background: '#fbbf24', color: '#111827', borderRadius: '4px', padding: '0 6px' }, 'Beta'),
       el('span', null, null, ' — thanks for helping test ' + cfg.label + '. We collect usage and diagnostics to improve it; no names, emails or IPs.'));
