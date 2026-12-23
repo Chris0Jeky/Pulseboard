@@ -31,21 +31,6 @@ jobs:
           test "$ready" = 200
           printf '%s' "$ready_body" | head -n1 | grep -q '"ready":true'
           test "$closed" = 401
-      - name: Desk page keeps its security headers
-        # Cloudflare answers the page without the Worker (#213), so only a live request proves public/_headers is applied.
-        # Only the final answer counts, it must be a 200, and each name may appear once: a second policy also applies.
-        # Whole lines: a shortened or extended policy must fail too. tests/canary-headers.test.mjs keeps them equal to _headers.
-        run: |
-          set -euo pipefail
-          ua='Pulseboard-Observatory-canary/0.1 (GitHub Actions)'
-          headers=$(curl -q -fsS -A "$ua" --max-time 20 -o /dev/null -D - "$ORIGIN/" | tr -d '\r' | tr 'A-Z' 'a-z' \
-            | awk '/^http\//{block=""} {block=block $0 "\n"} END{printf "%s", block}')
-          grep -qE '^http/[0-9.]+ 200( |$)' <<< "$headers" || { echo "::error title=Desk page not served::$(head -n1 <<< "$headers")"; exit 1; }
-          for want in \
-            "content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" \
-            'cache-control: no-store' 'x-content-type-options: nosniff'; do
-            [ "$(grep "^${want%%:*}:" <<< "$headers" || true)" = "$want" ] || { echo "::error title=Desk header missing or changed::$want"; exit 1; }
-          done
       - name: Public edge of the same-account Workers the collector cannot reach itself
         # Inside a Worker these hostnames answer 1042, so the Desk probes them through service bindings;
         # this step is the only check of their public path.
@@ -55,3 +40,20 @@ jobs:
           check() { body=$(curl -sS -A "$ua" --max-time 20 -w '\n%{http_code}' "$1"); code=$(printf '%s' "$body" | tail -n1); echo "$1 -> $code"; test "$code" = 200; printf '%s' "$body" | grep -q "$2"; }
           check https://commit-atlas.commit-atlas.workers.dev/ CommitAtlas
           check https://alibi-after-hours-preview.commit-atlas.workers.dev/ Alibi
+      - name: Desk page keeps its security headers
+        # Cloudflare answers the page without the Worker (#213), so only a live request proves public/_headers is applied.
+        # Only the final answer counts, it must be a 200, and each name may appear once: a second policy also applies.
+        # Whole lines: a shortened or extended policy must fail too. tests/canary-headers.test.mjs keeps them equal to _headers.
+        run: |
+          set -euo pipefail
+          ua='Pulseboard-Observatory-canary/0.1 (GitHub Actions)'
+          page=$(mktemp)
+          headers=$(curl -q -fsS -A "$ua" --max-time 20 -o "$page" -D - "$ORIGIN/" | tr -d '\r' | tr 'A-Z' 'a-z' \
+            | awk '/^http\//{block=""} {block=block $0 "\n"} END{printf "%s", block}')
+          grep -qE '^http/[0-9.]+ 200( |$)' <<< "$headers" || { echo "::error title=Desk page not served::$(head -n1 <<< "$headers")"; exit 1; }
+          grep -q '<title>Pulseboard' "$page" || { echo "::error title=Desk page not served::no Pulseboard title"; exit 1; }
+          for want in \
+            "content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" \
+            'cache-control: no-store' 'x-content-type-options: nosniff'; do
+            [ "$(grep "^${want%%:*}:" <<< "$headers" || true)" = "$want" ] || { echo "::error title=Desk header missing or changed::$want"; exit 1; }
+          done
