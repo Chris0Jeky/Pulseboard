@@ -17,7 +17,7 @@ const REFRESH_MS = 30_000;
 const ACTIVITY_MS = 5 * 60_000;
 const state = { snapshot: null, token: '', days: 7, scenario: 'release', phase: 1, query: '', sort: 'attention',
   view: 'overview', reviewed: false, reviews: {}, releaseProject: '', baseline: '', candidate: '',
-  stale: false, busy: false, epoch: 0, controller: null, timer: null, export: null, error: '', imported: {}, pendingImport: null, publicSelection: [], github: {}, pin: null, activity: null, activityAt: 0, usage: null, product: null, voices: null, errors: { activity: '', usage: '', product: '', voices: '' }, reads: { activity: null, usage: null, product: null, voices: null }, usageProject: 'alibi', usageDays: 7,
+  stale: false, busy: false, epoch: 0, controller: null, timer: null, export: null, error: '', imported: {}, pendingImport: null, publicSelection: [], github: {}, pin: null, activity: null, activityAt: 0, activityFor: 0, usage: null, product: null, voices: null, errors: { activity: '', usage: '', product: '', voices: '' }, reads: { activity: null, usage: null, product: null, voices: null }, usageProject: 'alibi', usageDays: 7,
   explorer: null, explorerName: '', plugin: null, guideClosed: {}, voiceKind: 'all', content: null, notice: '' };
 const views = {
   overview: ['Overview', 'Every site at a glance: which are up, how busy they are, and what needs you.'],
@@ -189,8 +189,8 @@ function projectTable() {
   const ss = signalSet();
   const priority = p => sum(ss.filter(s => s.project === p.id), s => s.severity === 'critical' ? 100 : s.severity === 'warning' ? 10 : 1);
   const a = activityNow(), reads = new Map(state.snapshot.projects.map(p => [p.id, a && activityReading(a, p.id)])), viewsOf = p => reads.get(p.id)?.pageViews ?? -1;
-  const lastCount = (p, r) => !p.collectionEligible ? 'Nothing collected, by design' : !r ? state.errors.activity ? 'Counts unavailable' : 'Reading counts…'
-    : r.lastDay ? `Last count ${r.lastDay === a.window.endDay ? 'today' : r.lastDay}` : r.admitted ? 'No counts in this window' : 'Counts not admitted';
+  const lastCount = (p, r) => !p.collectionEligible ? 'Nothing collected, by design' : !a ? state.errors.activity ? 'Counts unavailable' : 'Reading counts…' : !r ? 'Counts not admitted'
+    : r.lastDay ? `Last count ${r.lastDay === new Date().toISOString().slice(0, 10) ? 'today' : r.lastDay}` : 'No counts in this window';
   const projects = state.snapshot.projects.filter(matches).sort((a, b) => state.sort === 'name' ? a.label.localeCompare(b.label)
     : state.sort === 'events' ? viewsOf(b) - viewsOf(a) || a.label.localeCompare(b.label)
       : priority(b) - priority(a) || a.label.localeCompare(b.label));
@@ -210,20 +210,23 @@ function projectTable() {
 }
 /** The counts that belong to the portfolio window on screen, or null: a read for another window is never shown under this one. */
 const activityNow = () => state.activity?.window.days === state.snapshot?.window.days ? state.activity : null;
+/** The counts on screen are older than the last attempt to read them, whichever of the two reads failed. */
+const countsFailed = () => state.snapshot?.mode === 'live' && Boolean(state.errors.activity || state.stale);
 function overview() {
   const ps = state.snapshot.projects, open = signals().filter(signal => reviewState(signal, state.reviews) === 'open');
   const failed = state.stale && state.snapshot.mode === 'live', checked = ps.filter(p => p.probeExpected), passing = checked.filter(p => monitorDisplay(p, Date.now(), failed).state === 'up').length;
-  const a = activityNow(), missing = state.errors.activity || 'Reading counts…';
-  const reads = a ? ps.map(p => [p, activityReading(a, p.id)]).filter(([, r]) => r?.admitted || r?.total) : [], silent = reads.filter(([, r]) => !r.total).map(([p]) => p.label);
+  const a = activityNow(), counted = a?.projects.some(p => activityReading(a, p.id)), missing = a ? 'The collector takes counts from no site yet.' : state.errors.activity ? `${state.errors.activity} Press Refresh to try again.` : 'Reading counts…';
+  const old = countsFailed() ? `Read ${date(a?.generatedAt)}; the latest read failed. ` : '';
+  const reads = a ? ps.map(p => [p, activityReading(a, p.id)]).filter(([, r]) => r) : [], silent = reads.filter(([, r]) => !r.total).map(([p]) => p.label);
   const days = a ? activityDays(a) : [], views = days.map((_, i) => sum(reads, ([, r]) => r.views[i]));
   return [e('section', { class: 'stats-grid', 'aria-label': 'Whole portfolio summary' },
     stat('Site checks passing', failed ? '—' : `${passing} / ${checked.length}`, failed ? 'The last refresh failed, so the current status is unknown.' : 'Public pages, checked every 15 minutes', 'lime'),
     stat('Needs a look', count(signalSet().filter(x => x.severity !== 'note').length), 'Warnings and critical alerts', 'orange'),
-    stat('Page views', a ? count(sum(views)) : '—', a ? `All sites, ${a.window.days === 1 ? 'today so far' : `last ${a.window.days} UTC days`}. Views, not people.` : missing),
-    stat('Sites sending counts', a ? `${reads.length - silent.length} / ${reads.length}` : '—', !a ? missing : silent.length ? `Nothing from ${silent.join(', ')}: no visitors who allow counts, or a broken sender.` : 'Every measured site sent counts in this window')),
+    stat('Page views', counted ? count(sum(views)) : '—', counted ? `${old}${reads.length === 1 ? 'One measured site' : `${reads.length} measured sites`}, ${a.window.days === 1 ? 'today so far' : `last ${a.window.days} UTC days`}. Views, not people.` : missing),
+    stat('Sites sending counts', counted ? `${reads.length - silent.length} / ${reads.length}` : '—', !counted ? missing : silent.length ? `${old}Nothing from ${silent.join(', ')}: no visitors who allow counts, or a broken sender.` : `${old}Every measured site sent counts in this window`)),
     e('div', { class: 'overview-grid' }, panel('What needs you', open.length ? e('div', {}, open.slice(0, 2).map(x => signalCard(x, true)))
       : e('p', { class: 'muted' }, 'Nothing open right now. A site can still break in ways no rule here sees.'), button('All alerts →', () => navigate('signals'))),
-      panel('Page views per day', a ? barChart(views, days.map(dayLabel), 'Page views by UTC day', [`UTC days; today is partial. Read ${date(a.generatedAt)}${state.errors.activity ? '. The latest read failed; this is the previous one' : ''}`], 'UTC day')
+      panel('Page views per day', counted ? barChart(views, days.map(dayLabel), 'Page views by UTC day', [`UTC days; today is partial. Read ${date(a.generatedAt)}${old ? '. The latest read failed; this is the previous one' : ''}`], 'UTC day')
         : e('p', { class: 'muted' }, missing), tag('ALL SITES'))), projectTable()];
 }
 function projectDetail(p, snapshot = state.snapshot, stale = state.stale) {
@@ -235,7 +238,7 @@ function projectDetail(p, snapshot = state.snapshot, stale = state.stale) {
   const outcomes = p.totals.completed + p.totals.failed, legacy = p.totals.events > 0, a = activityNow(), r = a && activityReading(a, p.id);
   $('#detail').replaceChildren(...[e('h2', { id: 'detail-title' }, p.label), chip(p),
     e('div', { class: 'facts' }, ...[...(r ? [['Page views', count(r.pageViews)], ['All counts', count(r.total)], ['Main action', r.action ? `${r.action.event} · ${count(r.action.n)}` : 'None counted'], ['Last day with counts', r.lastDay ?? 'None in this window']]
-      : [['Counts', p.collectionEligible ? 'Not read yet' : 'Not collected (local only)']]),
+      : [['Counts', !p.collectionEligible ? 'Not collected (local only)' : a ? 'Not admitted' : 'Not read yet']]),
       ['Site checks passed / run', `${p.probeSamples.numerator} / ${p.probeSamples.denominator}`],
       ...(legacy ? [['Session events', count(p.totals.events)], ['Sessions', count(p.totals.sessions)], ['Finished / finished or failed', `${p.totals.completed} / ${outcomes}`]] : [])]
       .map(([label, value]) => e('div', { class: 'fact' }, e('span', {}, label), e('strong', {}, value)))),
@@ -416,11 +419,12 @@ const readFor = view => view === 'overview' ? 'activity' : Object.hasOwn(siteRea
 /** Read only while the Overview, Usage, Product or Voices view is open: the 30 s portfolio poll pays for one of these reads on that view alone. */
 async function readSite(kind, asked = false) {
   // Keyed by read epoch, site and window, so a read cancelled by a change or disconnect cannot leave the view stuck busy.
-  if (!kind || (kind === 'activity' && !asked && !state.errors.activity && activityNow() && Date.now() - state.activityAt < ACTIVITY_MS)) return;
+  if (!kind || (kind === 'activity' && !asked && state.activityFor === state.days && Date.now() - state.activityAt < ACTIVITY_MS)) return;
   const epoch = state.epoch, { days, project } = scope(kind), busy = state.reads[kind];
   if (!state.token || (busy?.epoch === epoch && busy.project === project && busy.days === days)) return;
   const read = { epoch, project, days }, current = () => epoch === state.epoch && days === scope(kind).days && project === scope(kind).project;
   state.reads[kind] = read;
+  if (kind === 'activity' && state.activityFor !== days) state.errors.activity = '';
   try {
     const { request, check, max, fail } = wholeReads[kind] ?? siteReads[kind];
     const response = await request(fetch, { project, token: state.token, days, signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
@@ -428,9 +432,9 @@ async function readSite(kind, asked = false) {
     if (response.status === 401) { forgetToken(state.token); disconnect(); notify('Read token rejected. Private data and the saved token were cleared.'); return; }
     if (!response.ok) throw new Error(fail);
     const data = check(await readLimitedJson(response, max), days, project);
-    if (current()) { state[kind] = data; state.errors[kind] = ''; if (kind === 'activity') state.activityAt = Date.now(); }
+    if (current()) { state[kind] = data; state.errors[kind] = ''; }
   } catch (error) { if (current()) state.errors[kind] = error.message || 'Could not read this site.'; }
-  finally { if (state.reads[kind] === read) state.reads[kind] = null; if (epoch === state.epoch && readFor(state.view) === kind) render(); }
+  finally { if (kind === 'activity' && current()) { state.activityFor = days; state.activityAt = Date.now(); } if (state.reads[kind] === read) state.reads[kind] = null; if (epoch === state.epoch && readFor(state.view) === kind) render(); }
 }
 /** Raw events for one name, on demand only. Returns null when a disconnect, site or window change overtook the read. */
 async function productEvents(name, limit) {
@@ -788,7 +792,7 @@ function render() {
 }
 function navigate(view) { if (!Object.hasOwn(views, view)) return; if (location.hash === '#' + view) { state.view = view; render(); } else location.hash = view; }
 function cancelRead() { state.epoch++; clearTimeout(state.timer); state.controller?.abort(); state.controller = null; state.busy = false; }
-function disconnect() { cancelRead(); state.token = ''; state.snapshot = null; state.stale = false; state.error = ''; state.imported = {}; state.pendingImport = null; state.export = null; state.publicSelection = []; state.github = {}; state.pin = null; state.activity = null; state.usage = null; state.product = null; state.voices = null; state.errors = { activity: '', usage: '', product: '', voices: '' }; state.reads = { activity: null, usage: null, product: null, voices: null }; state.explorer = null; state.plugin = null; state.voiceKind = 'all'; state.content = null; state.drawerSnapshot = null; state.drawerStale = false; state.notice = ''; $('#suspected').value = ''; $('#alternative-check').value = ''; $('#notebook-summary').textContent = ''; $('#import-preview').textContent = ''; $('#export-confirm').checked = false; $('#token').value = ''; $('#export-preview').textContent = ''; $('#detail').replaceChildren(); for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); render(); }
+function disconnect() { cancelRead(); state.token = ''; state.snapshot = null; state.stale = false; state.error = ''; state.imported = {}; state.pendingImport = null; state.export = null; state.publicSelection = []; state.github = {}; state.pin = null; state.activity = null; state.activityFor = 0; state.errors.activity = ''; state.usage = null; state.product = null; state.voices = null; state.errors = { activity: '', usage: '', product: '', voices: '' }; state.reads = { activity: null, usage: null, product: null, voices: null }; state.explorer = null; state.plugin = null; state.voiceKind = 'all'; state.content = null; state.drawerSnapshot = null; state.drawerStale = false; state.notice = ''; $('#suspected').value = ''; $('#alternative-check').value = ''; $('#notebook-summary').textContent = ''; $('#import-preview').textContent = ''; $('#export-confirm').checked = false; $('#token').value = ''; $('#export-preview').textContent = ''; $('#detail').replaceChildren(); for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); render(); }
 function loadDemo() { state.snapshot = makeDemo(state.scenario, { days: state.days, phase: state.phase }); state.activity = makeActivityDemo(state.snapshot); }
 function beginDemo() { disconnect(); loadDemo(); resetSiteReads(); }
 /** Entering on request lands on the source control: the empty state's button and the palette are gone by then. */
@@ -825,7 +829,7 @@ async function refresh(event) {
   }
 }
 function preview(text, name, type = 'text/markdown') { state.export = { text, name, type }; $('#export-confirm').checked = false; $('#download-export').disabled = true; $('#export-preview').textContent = text; $('#export-warning').textContent = `${demoPrefix() || 'PRIVATE AGGREGATE EXPORT. '}Review the complete file below. Nothing is uploaded; sharing it later is your decision.`; showDialog('#export-dialog'); }
-function fieldNote() { if (state.snapshot) preview(makeBrief(state.snapshot, signalSet(), state.stale, activityNow()), `pulseboard-${state.snapshot.mode}-field-note.md`); }
+function fieldNote() { if (state.snapshot) preview(makeBrief(state.snapshot, signalSet(), state.stale, activityNow(), countsFailed()), `pulseboard-${state.snapshot.mode}-field-note.md`); }
 function toggleGuides() { state.guidesHidden = !state.guidesHidden; try { localStorage.setItem('pulseboard.desk.guides', state.guidesHidden ? 'hidden' : 'shown'); } catch { /* In-memory setting works. */ } render(); }
 function density() { document.body.dataset.density = document.body.dataset.density === 'compact' ? 'comfortable' : 'compact'; try { localStorage.setItem('pulseboard.desk.density', document.body.dataset.density); } catch { /* In-memory setting works. */ } render(); }
 readSettings();

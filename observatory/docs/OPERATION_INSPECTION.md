@@ -9,7 +9,8 @@ sequence/window rules are in [NAMED_OPERATIONS.md](NAMED_OPERATIONS.md).
 
 ## Inspect and review
 
-Open a project from Overview. **Named operation evidence** shows each registered
+Open a project from Overview. When the window holds session events from it,
+**Named operation evidence** shows each registered
 operation's starts, paired completions and failures, open starts, retry candidates,
 and unmatched completion/failure events. Expand **By release** for the bounded
 release breakdown. The combined `other` bucket is labelled as combined, not as a
@@ -37,8 +38,9 @@ The notes use the separate `operation-evidence/1` rule version. Existing
 `desk-rules/1` thresholds and outcomes are unchanged. The new note is not a failure
 diagnosis, an executable instruction or a productivity measure. Observed v3 zero
 unmatched counts do not emit an unmatched-outcome note. The synthetic Quiet
-scenario now supplies a registered zero-attempt operation, so its existing
-no-evidence rule contributes one informational note rather than inventing activity.
+scenario supplies a registered zero-attempt operation without any session events,
+so the no-evidence rule stays silent there: it speaks only for a site that sends
+session events and reports no attempts.
 
 ## Source, freshness and export
 

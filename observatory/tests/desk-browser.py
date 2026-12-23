@@ -346,9 +346,16 @@ async def run(args):
           if (!String(url).startsWith('/v1/activity')) return portfolio(url, init);
           const today = Date.now(), day = back => new Date(today - back * 86400000).toISOString().slice(0, 10);
           return Response.json({ schema: 'pulseboard.activity/1', generatedAt: today, window: { startDay: day(6), endDay: day(0), days: 7, timezone: 'UTC', partialToday: true },
-            projects: [{ id: 'alibi', admitted: true, events: [{ event: 'page.view', n: 1234 }, { event: 'puzzle.started', n: 7 }], daily: [{ day: day(0), n: 1241, views: 1234 }] },
+            projects: window.deskTestUncounted ? [{ id: 'alibi', admitted: false, events: [], daily: [] }] : [{ id: 'alibi', admitted: true, events: [{ event: 'page.view', n: 1234 }, { event: 'puzzle.started', n: 7 }], daily: [{ day: day(0), n: 1241, views: 1234 }] },
               { id: 'mdviewer', admitted: true, events: [], daily: [] }] });
         }; }''')
+        # A collector that takes no counts answers with empty, unadmitted sites: unknown, so still a dash.
+        await page.evaluate('window.deskTestUncounted = true')
+        await page.locator('#refresh').click()
+        await expect(views).to_contain_text('takes counts from no site yet')
+        await expect(views.locator('.stat-value')).to_have_text('\u2014')
+        await expect(page.locator('.project-name').filter(has_text='Alibi')).to_contain_text('Counts not admitted')
+        await page.evaluate('window.deskTestUncounted = false')
         await page.locator('#refresh').click()
         await expect(views.locator('.stat-value')).to_have_text('1,234')
         await expect(page.locator('.stats-grid')).to_contain_text('Nothing from MDviewer')
@@ -359,6 +366,7 @@ async def run(args):
         await page.evaluate('window.deskTestStatus = 503')
         await page.locator('#refresh').click()
         await expect(page.locator('#mode')).to_have_text('STALE SNAPSHOT')
+        await expect(views).to_contain_text('the latest read failed')
         assert await page.locator('#view .state-chip.up').count() == 0
         # A failed refresh must not launder a last-known failure into an unremarkable "stale probe" chip.
         assert await page.locator('#view .state-chip.down').count() == 1

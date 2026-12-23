@@ -38,7 +38,8 @@ test('one read sums every public site by day and event, inside the window only',
   assert.deepEqual(r.views, [1, 0, 0, 0, 3, 0, 12]);
   assert.equal(r.pageViews, 16); assert.equal(r.lastDay, '2026-12-20');
   assert.deepEqual(r.action, { event: 'puzzle.started', n: 2 }, 'app.ready is not something a visitor did');
-  assert.equal(activityReading(a, 'quiet').action, null);
+  assert.equal(activityReading(a, 'quiet'), null, 'a site the collector takes no counts from is unknown, not zero');
+  assert.equal(activityReading({ ...a, projects: [{ id: 'quiet', admitted: true, events: [], daily: [] }] }, 'quiet').pageViews, 0, 'measured, and nothing came');
   assert.equal(activityReading(a, 'taskdeck'), null, 'a site outside the read is unknown, not zero');
   await assert.rejects(readActivity(null, { days: 30, now }), RangeError);
 });
@@ -80,5 +81,5 @@ test('a site that sends only counts raises no session-event alert, and the expor
   assert.equal(rules.some(rule => rule.endsWith('.no_evidence') || rule === 'collection.not_admitted'), false, rules.join());
   const a = makeActivityDemo(makeDemo('release', { now })), views = a.projects.reduce((n, p) => n + activityReading(a, p.id).pageViews, 0);
   assert.match(makeBrief(s, [], false, a), new RegExp(`${views} page views counted, not verified people`));
-  assert.match(makeBrief(s, []), /Page-view counts were not read/);
+  assert.match(makeBrief(s, []), /No page-view counts for this window/);
 });
