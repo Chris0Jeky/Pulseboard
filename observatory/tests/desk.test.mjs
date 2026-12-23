@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openDatabase } from '../src/sqlite.mjs';
 import { readPortfolio } from '../src/portfolio.mjs';
 import { handle } from '../src/worker.mjs';
@@ -185,8 +187,9 @@ test('hosted files skip the Worker, so public/_headers repeats its headers and p
   assert.deepEqual(hosted, Object.fromEntries(local.headers));
   // Cloudflare serves whatever is in public/, so a file the Desk does not list must be named in .assetsignore.
   const ignored = read('public/.assetsignore').split(/\r?\n/).filter(line => line && !line.startsWith('#'));
-  const files = readdirSync(new URL('../public/', import.meta.url), { recursive: true }).map(name => name.replaceAll('\\', '/'))
-    .filter(name => name.includes('.') && name !== '.assetsignore').sort();
+  const root = fileURLToPath(new URL('../public/', import.meta.url)), config = ['_headers', '.assetsignore'];
+  const files = readdirSync(root, { recursive: true }).filter(name => statSync(join(root, name)).isFile())
+    .map(name => name.replaceAll('\\', '/')).filter(name => !config.includes(name)).sort();
   assert.deepEqual(files, [...new Set([...assets.values()].map(([file]) => file)), ...ignored].sort());
 });
 test('a future-dated probe row is published as stale, not as current health', async t => {

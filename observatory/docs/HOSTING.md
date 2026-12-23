@@ -219,10 +219,15 @@ It rewinds the same database in place; it cannot open a copy. All commands run f
 runs, so pick a quiet hour. The file holds players' written feedback: keep it outside the repository and any synced
 folder, and delete it at the end.
 
-1. `npx wrangler d1 execute pulseboard-observatory --remote --env="" --file maintenance/row-counts.sql`
+1. Count production's rows. Use `--command` as written: with `--remote --file`, Wrangler runs an import, which takes the
+   database offline and prints no rows.
+
+   ```sh
+   npx wrangler d1 execute pulseboard-observatory --remote --env="" --command "SELECT (SELECT version FROM schema_version WHERE id=1) AS schema, (SELECT COUNT(*) FROM events) AS events, (SELECT COUNT(*) FROM statistics) AS statistics, (SELECT COUNT(*) FROM statistics_dimensions) AS dimensions, (SELECT COUNT(*) FROM product_events) AS product_events, (SELECT COUNT(*) FROM voice_feedback) AS feedback, (SELECT COUNT(*) FROM voice_survey) AS surveys, (SELECT COUNT(*) FROM probe_history) AS probe_history"
+   ```
 2. `npx wrangler d1 export pulseboard-observatory --remote --env="" --output <temp folder>/pulseboard.sql`
 3. `npx wrangler d1 execute pulseboard-observatory --local --persist-to <temp folder>/restored --file <temp folder>/pulseboard.sql`
-4. `npx wrangler d1 execute pulseboard-observatory --local --persist-to <temp folder>/restored --file maintenance/row-counts.sql`
+4. Run the command from step 1 on the copy: replace `--remote --env=""` with `--local --persist-to <temp folder>/restored`.
 5. Compare the two rows. `schema` must match; the counts may differ only by what arrived between steps 1 and 2.
 6. Rehearse the rewind on the scratch database, never on production: add `--env preview` and use
    `pulseboard-observatory-scratch` in the restore commands above, after writing one row you expect to disappear.
