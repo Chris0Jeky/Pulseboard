@@ -320,13 +320,16 @@ function inbox() {
 function journalPanel() {
   const j = state.incidents, failed = state.errors.incidents, sites = state.snapshot.projects.filter(p => p.probeExpected && matches(p)), label = id => sites.find(p => p.id === id)?.label;
   const past = xs => xs.filter(x => label(x.project ?? x.id)), checked = past(j?.sites ?? []).filter(s => s.checks), brief = checked.filter(s => s.brief);
-  const rows = past(j?.incidents ?? []).map(x => [label(x.project), e('div', {}, date(x.firstBad), x.lastGood === null ? e('div', { class: 'tiny muted' }, 'Already failing when the records begin') : null),
-    date(x.noticed), x.back === null ? 'Still failing at the last check' : date(x.back), howLong((x.back ?? x.lastBad) - x.firstBad) + (x.back === null ? ' so far' : ''), count(x.failed)]);
-  const gaps = (j?.gaps ?? []).filter(g => g.sites.some(label)), whole = g => j.sites.filter(s => s.checks).every(s => g.sites.includes(s.id));
+  // Checks older than the records are gone, so an outage already running at the first one may have started, and been noticed, earlier.
+  const rows = past(j?.incidents ?? []).map(x => { const early = x.lastGood === null, note = text => e('div', { class: 'tiny muted' }, text), last = checked.find(s => s.id === x.project)?.lastCheck;
+    return [label(x.project), e('div', {}, date(x.firstBad), early ? note('or earlier, before the records') : null), e('div', {}, date(x.noticed), early ? note('or earlier') : null),
+      x.back !== null ? date(x.back) : last > x.lastBad ? 'Passed once, needs two in a row' : 'Still failing at the last check',
+      e('div', {}, (early ? 'At least ' : '') + howLong((x.back ?? x.lastBad) - x.firstBad) + (x.back === null ? ' so far' : ''), x.unwatched ? note(`${howLong(x.unwatched)} of it without checks`) : null), count(x.failed)]; });
+  const gaps = (j?.gaps ?? []).filter(g => g.sites.some(label)), whole = g => j.sites.every(s => g.sites.includes(s.id));
   return panel('What broke in the last 30 days', e('div', {}, rows.length ? e('div', { class: 'table-shell versions incidents' }, table(['Site', 'First failed check', 'Noticed', 'Passing again', 'How long', 'Failed checks'], rows))
     : e('p', { class: 'muted' }, !j ? failed || 'Reading the stored site checks.' : !sites.length ? 'No matching project. Clear the search.' : !checked.length ? 'No site checks are stored yet.'
-      : `No site failed three checks in a row since ${date(Math.min(...checked.map(s => s.firstCheck)))}.`),
-  brief.length ? e('p', { class: 'muted' }, `Failed checks that never reached three in a row: ${brief.map(s => `${label(s.id)} ${count(s.brief)}`).join(', ')}.`) : null,
+      : `${state.query ? 'The sites shown did not fail' : 'No site failed'} three checks in a row in the ${j.omitted ? 'newest entries kept here' : 'stored checks'}.`),
+  brief.length ? e('p', { class: 'muted' }, `Other failed checks, fewer than three in a row in these records: ${brief.map(s => `${label(s.id)} ${count(s.brief)}`).join(', ')}.`) : null,
   gaps.length ? e('div', { class: 'muted' }, 'Times when no check ran, so an outage could have been missed:', e('ul', {}, gaps.slice(0, 10).map(g => e('li', {}, `${date(g.from)} to ${g.to === null ? 'now' : date(g.to)}: ${whole(g) ? 'all sites' : g.sites.map(label).filter(Boolean).join(', ')}`)),
     gaps.length > 10 ? e('li', {}, `${count(gaps.length - 10)} earlier ones`) : null)) : null,
   j ? e('p', { class: 'tiny muted' }, `Worked out from the site checks kept for 30 days, one every 15 minutes, so each time is only as exact as that. A failed check means the page did not load with its expected content. Noticed is the third failure in a row.${j.omitted ? ` ${count(j.omitted)} older entries are left out.` : ''} Read ${date(j.generatedAt)}${failed ? '. The latest read failed; this is the previous one' : ''}.`) : null), tag('ALL SITES'));

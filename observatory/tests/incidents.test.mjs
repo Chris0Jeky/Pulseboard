@@ -16,13 +16,15 @@ async function read(t, histories, options = {}) {
   DB.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
   for (const [id, history] of Object.entries(histories)) for (const [i, c] of [...history].entries())
     if (c !== '.') await DB.prepare('INSERT INTO probe_history VALUES(?,?,?,?)').bind(id, at(history, i), Number(c), 1).run();
-  return assertIncidents(await readIncidents(DB, { now, projects, ...options }));
+  const r = assertIncidents(await readIncidents(DB, { now, projects, ...options }));
+  // These histories are hours long, so the days before them are a gap of their own; one test below looks at it.
+  return { ...r, gaps: r.gaps.filter(g => g.from !== r.window.start), before: r.gaps.filter(g => g.from === r.window.start) };
 }
 const at = (history, i) => now - (history.length - 1 - i) * TICK;
 
 test('an outage carries its last good check, first failure, third failure and the first of two passes', async t => {
   const h = '1110000011', r = await read(t, { a: h, b: '1111111111' });
-  assert.deepEqual(r.incidents, [{ project: 'a', lastGood: at(h, 2), firstBad: at(h, 3), noticed: at(h, 5), failed: 5, lastBad: at(h, 7), back: at(h, 8), confirmed: at(h, 9) }]);
+  assert.deepEqual(r.incidents, [{ project: 'a', lastGood: at(h, 2), firstBad: at(h, 3), noticed: at(h, 5), failed: 5, lastBad: at(h, 7), back: at(h, 8), confirmed: at(h, 9), unwatched: 0 }]);
   assert.deepEqual(r.gaps, []); assert.equal(r.omitted, 0);
   assert.deepEqual(r.sites.map(s => [s.id, s.checks, s.brief]), [['a', 10, 0], ['b', 10, 0]], 'a local project has no checks to report');
 });
@@ -45,6 +47,18 @@ test('missed checks are reported as nobody watching, never as passes, for the si
   assert.deepEqual((await read(t, { a: '1.1' })).gaps, [], 'one missed check is schedule jitter');
   assert.deepEqual((await read(t, { a: '11....', b: '111111' })).gaps, [{ from: at('11....', 1), to: null, sites: ['a'] }], 'a schedule that stopped has not ended');
   assert.deepEqual((await read(t, {})).sites.map(s => [s.checks, s.lastCheck]), [[0, null], [0, null]]);
+});
+
+test('the days before a site was first checked are unwatched, and so is a site with no checks at all', async t => {
+  const r = await read(t, { a: '111' }), start = now - 30 * 86400000;
+  assert.deepEqual(r.before, [{ from: start, to: at('111', 0), sites: ['a'] }, { from: start, to: null, sites: ['b'] }]);
+});
+
+test('an outage that spans a silence says how much of it nobody watched', async t => {
+  const h = '10........0011', [x] = (await read(t, { a: h })).incidents;
+  assert.deepEqual([x.firstBad, x.noticed, x.back, x.unwatched], [at(h, 1), at(h, 11), at(h, 12), at(h, 10) - at(h, 1)]);
+  const after = '1000.....11'; assert.equal((await read(t, { a: after })).incidents[0].unwatched, at(after, 9) - at(after, 3));
+  assert.equal((await read(t, { a: '11.....00011' })).incidents[0].unwatched, 0, 'a silence before the first failure is not part of it');
 });
 
 test('the journal opens and closes exactly when the monitor did, for any sequence', async t => {

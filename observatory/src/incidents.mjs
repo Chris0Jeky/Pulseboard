@@ -44,13 +44,12 @@ export async function readIncidents(db, { now = Date.now(), projects = registry 
   const gaps = new Map(), all = [];
   const sites = ids.map(id => {
     const runs = results.filter(row => row.project === id);
-    // The time after the newest check counts too: a schedule that stopped is a gap that has not ended.
-    [...runs.slice(1).map((run, i) => [runs[i].last, run.first]), ...(runs.length ? [[runs.at(-1).last, null]] : [])].forEach(([from, to]) => {
-      if ((to ?? now) - from <= GAP_AFTER) return;
-      const key = `${from}|${to}`; gaps.set(key, { from, to, sites: [...(gaps.get(key)?.sites ?? []), id] });
-    });
+    // The time before the first check and after the newest one counts too: a site added late or a schedule that stopped was not watched.
+    const own = [start, ...runs.map(run => run.last)].map((from, i) => ({ from, to: runs[i]?.first ?? null })).filter(gap => (gap.to ?? now) - gap.from > GAP_AFTER);
+    own.forEach(({ from, to }) => { const key = `${from}|${to}`; gaps.set(key, { from, to, sites: [...(gaps.get(key)?.sites ?? []), id] }); });
     const { incidents, brief } = siteIncidents(runs);
-    all.push(...incidents.map(incident => ({ project: id, ...incident })));
+    // The rule counts failures across a silence, so an outage can span time nobody watched; that part is reported apart.
+    all.push(...incidents.map(x => ({ project: id, ...x, unwatched: own.filter(gap => gap.to && gap.from >= x.firstBad && gap.to <= (x.back ?? x.lastBad)).reduce((n, gap) => n + gap.to - gap.from, 0) })));
     return { id, checks: runs.reduce((n, run) => n + run.n, 0), firstCheck: runs[0]?.first ?? null, lastCheck: runs.at(-1)?.last ?? null, brief };
   });
   all.sort((a, b) => b.firstBad - a.firstBad || a.project.localeCompare(b.project));

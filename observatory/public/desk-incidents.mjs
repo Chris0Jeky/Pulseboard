@@ -23,8 +23,9 @@ export function assertIncidents(input) {
   });
   unique(ids);
   unique(list(input.incidents, 100).map(x => {
-    exactKeys(x, ['project', 'lastGood', 'firstBad', 'noticed', 'failed', 'lastBad', 'back', 'confirmed']); whole(x.failed);
-    requireValue(ids.includes(x.project) && x.failed >= 3 && (x.back === null) === (x.confirmed === null), 'Invalid incident');
+    exactKeys(x, ['project', 'lastGood', 'firstBad', 'noticed', 'failed', 'lastBad', 'back', 'confirmed', 'unwatched']); whole(x.failed); whole(x.unwatched);
+    requireValue(ids.includes(x.project) && x.failed >= 3 && (x.back === null) === (x.confirmed === null)
+      && x.unwatched <= (x.back ?? x.lastBad) - x.firstBad, 'Invalid incident');
     ordered([...(x.lastGood === null ? [] : [x.lastGood]), x.firstBad, x.noticed, x.lastBad, ...(x.back === null ? [] : [x.back, x.confirmed])]);
     return `${x.project} ${x.firstBad}`;
   }));
@@ -41,7 +42,7 @@ export function howLong(ms) {
 /** The sample's journal agrees with the sample's site states: a site that is down has an open outage, an overdue one a gap. */
 export function makeIncidentsDemo(snapshot, recovered = false) {
   const end = snapshot.generatedAt, start = end - 30 * 86400000, checked = snapshot.projects.filter(p => p.probeExpected), late = checked.filter(p => end - p.monitor.checked > UNWATCHED);
-  const outage = (project, noticed, last, back) => ({ project, lastGood: noticed - 45 * MINUTE, firstBad: noticed - 30 * MINUTE, noticed, failed: last > noticed ? 4 : 3, lastBad: last, back, confirmed: back && back + 15 * MINUTE });
+  const outage = (project, noticed, last, back) => ({ project, lastGood: noticed - 45 * MINUTE, firstBad: noticed - 30 * MINUTE, noticed, failed: last > noticed ? 4 : 3, lastBad: last, back, confirmed: back && back + 15 * MINUTE, unwatched: 0 });
   const past = end - 9 * 86400000;
   return { schema: 'pulseboard.incidents/1', rule: 'site-check/1', mode: 'demo', generatedAt: end, window: { start, end, days: 30, timezone: 'UTC' },
     sites: checked.map((p, i) => ({ id: p.id, checks: 2880, firstCheck: start, lastCheck: p.monitor.checked, brief: i === 2 ? 2 : 0 })),
