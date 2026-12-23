@@ -25,9 +25,10 @@ opens its details, with a button to its Usage page. Small screens scroll the tab
 The charts also expose their daily counts as an accessible table.
 
 The **Releases** view (`3`) lists every site's versions from the same counts read: first
-and last day inside the window, page views, app errors, and errors per 100 views once a
-version has 20 views. A site that sends no version name is listed by name instead, since
-its versions cannot be told apart.
+and last day inside the window, page views, browser errors, and errors per 100 views once a
+version has 20 views. A site that sends no version name gets one row, since its versions
+cannot be told apart. Errors come from visitors who allow diagnostics, page views from
+visitors who allow counts.
 
 In the Signal inbox, open evidence before marking an observation reviewed.
 Acknowledgements last seven days and snoozes one hour, on this browser only.

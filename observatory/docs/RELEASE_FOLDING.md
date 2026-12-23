@@ -14,8 +14,8 @@ combined row by its `release` field, never assume it is the last row.
 
 The combined row has no duration distribution. Its duration is `null`; neither
 p95 nor any other percentile is averaged. Counts still reconcile to project and
-operation totals. The release-comparison helper rejects `other` in either cohort,
-as the selector already did, and also rejects `unattributed`.
+operation totals. The Releases page lists `other` and `unattributed` after the
+numbered versions, under their own names.
 
 Every visible release table and its accessible meter label describes `other` as
 `other (smaller versions combined)`. Usage counts individually shown labels and
@@ -31,7 +31,7 @@ folding alone cannot hide the existing 50% unattributed-event observation.
 
 ## Regression evidence
 
-`tests/release-fold-display.test.mjs` covers comparisons, display labels, all three
+`tests/release-fold-display.test.mjs` covers display labels, all three
 attribution states, Usage copy, and a real SQLite fixture with 65 release labels
 whose low-volume tail contains the newest receipt. `tests/release-fold-browser.py`
 uses real SQLite response fixtures to exercise drawer text, Usage text, meter

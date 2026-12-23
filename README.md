@@ -56,7 +56,7 @@ What the Desk actually serves, from `observatory/public/index.html` and `observa
 | Product (`6`) | Journeys for one tab session, web vitals as a p75 per route, error groups, and an explorer that reads raw events only when you ask. Alibi has a puzzle panel. |
 | Voices (`7`) | Written feedback, survey answers and puzzle ratings that a player chose to send. Text is rendered as text. |
 | Sample data | Four invented scenarios (release wobble, quiet portfolio, missing readings, event pressure) with a before/incident/recovery replay. They never reach collector storage. |
-| Release comparison | Per version: first and last day seen, page views, app errors and errors per 100 views. Two independent counts, not proof that a version caused anything. |
+| Release comparison | Per version: first and last day seen, page views, browser errors and errors per 100 views. Two independent counts, not proof that a version caused anything. |
 | Field notes and handoffs | Markdown or JSON you preview and confirm before download. Imported claims stay separate from live readings. |
 | GitHub evidence | One authenticated read, `GET /v1/github-evidence`, for the reviewed mapping. Today that mapping is Alibi only, and it stays off until `GITHUB_EVIDENCE_TOKEN` is set. |
 | Security Watch | Receipt ingestion code ships in `observatory/watch/`. Hosted `WATCH_ENABLED` is `false`. It is not a scanner and it does not page anyone. |

@@ -88,7 +88,7 @@ const ACTIVITY_WINDOWS = [1, 7, 14];
 /** Every site's counts in one read (src/activity.mjs), taken only while the Overview is open. */
 export function requestActivity(fetcher, { token, days, signal }) {
   requireValue(ACTIVITY_WINDOWS.includes(days), 'Invalid activity request');
-  return fetcher(`/v1/activity?days=${days}`, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store', credentials: 'omit', redirect: 'error', signal });
+  return fetcher(`/v1/activity?days=${days}&versions=1`, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store', credentials: 'omit', redirect: 'error', signal });
 }
 export function assertActivity(input, days) {
   requireValue(plain(input) && input.schema === 'pulseboard.activity/1', 'Unexpected activity contract');
@@ -104,12 +104,12 @@ export function assertActivity(input, days) {
     unique(list(p.daily, days).map(r => { exactKeys(r, ['day', 'n', 'views']); nonNegative(r.n); nonNegative(r.views);
       requireValue(day(r.day) >= w.startDay && r.day <= w.endDay && r.views <= r.n, 'Invalid activity day'); return r.day; }));
     unique(list(p.versions, 64).map(r => { exactKeys(r, ['release', 'firstDay', 'lastDay', 'n', 'views', 'errors']);
-      [r.n, r.views, r.errors].forEach(nonNegative);
-      requireValue(r.views + r.errors <= r.n && day(r.firstDay) >= w.startDay && day(r.lastDay) <= w.endDay && r.firstDay <= r.lastDay, 'Invalid activity version');
+      [r.n, r.views, r.errors ?? 0].forEach(nonNegative);
+      requireValue(r.views <= r.n && (r.errors === null) === (p.versions[0].errors === null) && day(r.firstDay) >= w.startDay && day(r.lastDay) <= w.endDay && r.firstDay <= r.lastDay, 'Invalid activity version');
       return word(r.release); }));
     const total = (rows, key) => rows.reduce((s, r) => s + r[key], 0), named = event => total(p.events.filter(r => r.event === event), 'n');
     requireValue(total(p.events, 'n') === total(p.daily, 'n') && named('page.view') === total(p.daily, 'views') && total(p.versions, 'n') === total(p.daily, 'n')
-      && total(p.versions, 'views') === named('page.view') && total(p.versions, 'errors') === named('app.error'), 'Activity totals disagree');
+      && total(p.versions, 'views') === named('page.view'), 'Activity totals disagree');
     return p.id;
   }));
   return input;
@@ -132,10 +132,11 @@ export function makeActivityDemo(snapshot) {
     projects: reads.map(([p, s]) => p.totals.events === 0 ? { id: p.id, admitted: true, events: [], daily: [], versions: [] } : { id: p.id, admitted: true, events: s.events,
       daily: s.daily.map(d => ({ ...d, views: s.eventDaily.find(r => r.day === d.day && r.event === 'page.view')?.n ?? 0 })),
       versions: s.releases.map(({ release, n }, i, all) => {
-        // Whole numbers that still add up: every version but the last takes its share, the last takes what is left.
-        const part = name => { const whole = s.events.find(r => r.event === name).n, share = r => Math.floor(whole * r.n / s.total);
-          return i < all.length - 1 ? share(all[i]) : whole - all.slice(0, -1).reduce((x, r) => x + share(r), 0); };
-        return { release, firstDay: s.window.startDay, lastDay: s.window.endDay, n, views: part('page.view'), errors: part('app.error') }; }) }) };
+        // Whole numbers that still add up: every version but the last takes its share of the views, the last takes what is left.
+        const whole = s.events.find(r => r.event === 'page.view').n, share = r => Math.floor(whole * r.n / s.total);
+        const views = i < all.length - 1 ? share(all[i]) : whole - all.slice(0, -1).reduce((x, r) => x + share(r), 0);
+        // Invented: the newest version fails more often, so the page has a difference to show.
+        return { release, firstDay: s.window.startDay, lastDay: s.window.endDay, n, views, errors: Math.round(views * (release === '0.12.0' ? .09 : .01)) }; }) }) };
 }
 
 /** Display-only folding: the largest rows, then everything else as one remainder. The contract rows are untouched. */
