@@ -52,7 +52,7 @@ test('publish stops without an answer when the site moved after prepare checked 
 });
 
 /** Pushes a sync commit on the current base, lets `during` change the site while its checks run, then runs the merge step. */
-function merge(t, { ci, during = () => {}, refusals = 0, state = 'OPEN', atMerge = ':' }) {
+function merge(t, { ci, during = () => {}, refusals = 0, state = 'OPEN', target = 'main', atMerge = ':' }) {
   const { root, origin, clone } = workspace(t);
   clone(); const site = join(root, 'site');
   git(site, 'switch', '-qc', 'pulseboard/sdk-sync'); const head = commit(site, 'public/pulse.js', 'new\n');
@@ -62,7 +62,7 @@ function merge(t, { ci, during = () => {}, refusals = 0, state = 'OPEN', atMerge
   during(origin);
   const checks = ci === 'skipped' ? 'case "$*" in *bucket*) echo 0 ;; esac' : ci ? 'case "$*" in *bucket*) echo 1 ;; esac' : 'echo "no checks reported on the branch"; return 1';
   const result = run(root, step('Merge when every check succeeds'), `sleep() { :; }\njq() { printf '%s\\n' public/pulse.js docs/pulse.js; }
-    gh() { case "$1 $2" in "pr checks") ${checks} ;; "pr view") case "$*" in *"--json state"*) echo ${state} ;; *) echo "$HEAD" ;; esac ;; "pr merge") echo try >> ../tries.txt; [ "$(wc -l < ../tries.txt)" -gt ${refusals} ] || { ${atMerge}; return 1; }; echo done > ../merged.txt ;; esac; }
+    gh() { case "$1 $2" in "pr checks") ${checks} ;; "pr view") case "$*" in *"--json state,baseRefName"*) echo ${state} ${target} ;; *) echo "$HEAD" ;; esac ;; "pr merge") echo try >> ../tries.txt; [ "$(wc -l < ../tries.txt)" -gt ${refusals} ] || { ${atMerge}; return 1; }; echo done > ../merged.txt ;; esac; }
     node() { :; }
     trap '[ ! -e ../merged.txt ] || echo MERGED' EXIT`, { NUMBER: '7', HEAD: head, BASE: 'main', BRANCH: 'pulseboard/sdk-sync', SDK: '3.0.0', GITHUB_SHA: 'a'.repeat(40) });
   return { ...result, origin, head };
@@ -104,6 +104,10 @@ test('a site that refuses a branch behind its base gets the same bytes replayed 
   const atMerge = 'git -C ../origin -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m later';
   const stuck = merge(t, { ci: false, atMerge, refusals: 1 });
   assert.equal(stuck.status, 1); assert.match(stuck.text, /No site CI after replay/); assert.doesNotMatch(stuck.text, /MERGED/);
+});
+
+test('a pull request a person pointed at another branch is not merged', options, t => {
+  const r = merge(t, { ci: true, target: 'release' }); assert.equal(r.status, 1); assert.match(r.text, /Pull request retargeted/); assert.doesNotMatch(r.text, /MERGED/);
 });
 
 test('a pull request a person merged during the wait is a finished sync, not a failure', options, t => {

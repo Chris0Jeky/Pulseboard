@@ -315,7 +315,9 @@ jobs:
           replayed=false
           for attempt in 1 2 3; do
             wait_for_checks
-            if [ "$(gh pr view "$NUMBER" --repo "$REPO" --json state -q .state)" = MERGED ]; then echo "- ${REPO}: #${NUMBER} was already merged" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+            read -r state target <<< "$(gh pr view "$NUMBER" --repo "$REPO" --json state,baseRefName -q '.state + " " + .baseRefName')"
+            if [ "$target" != "$BASE" ]; then echo "::error title=Pull request retargeted::#${NUMBER} now goes to ${target:-an unreadable branch}, not ${BASE}; not merging."; exit 1; fi
+            if [ "$state" = MERGED ]; then echo "- ${REPO}: #${NUMBER} was already merged" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
             # The site can also move while its CI runs. Its own checker saw only the old base, so a change to the checker or
             # the synced files stops the merge, and without site CI any move does: nothing has looked at the new base.
             read_bases

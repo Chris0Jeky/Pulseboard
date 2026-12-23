@@ -51,7 +51,7 @@ function runMergeStep(t, state, observedHead = HEAD) {
     "run list "*) exit 0 ;;
     "pr checks "*) echo 1; exit 0 ;;
     "pr merge "*) : > "$REPLAY_TRACE.tried"; echo 'head branch is not up to date with the base branch' >&2; exit 1 ;;
-    *"--json state -q .state") printf OPEN ;;
+    *"--json state,baseRefName "*) echo OPEN main ;;
     *"--json headRefOid -q .headRefOid") printf '%s' "$EXPECTED_HEAD" ;;
     *"--json mergeStateStatus -q .mergeStateStatus") printf '%s' "$TEST_STATE" ;;
     "pr view "*) printf '%s' "$TEST_METADATA" ;;
