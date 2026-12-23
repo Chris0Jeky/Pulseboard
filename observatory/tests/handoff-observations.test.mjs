@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, readdir, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, writeFile, readdir, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -14,7 +14,8 @@ import { receiveHandoff } from '../adapters/receive-handoff.mjs';
 const NOW = Date.UTC(2026, 9, 3, 12);
 const cli = fileURLToPath(new URL('../adapters/receive-handoff.mjs', import.meta.url));
 async function setup(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'pulseboard-observation-'));
+  // The receiver returns real paths; a Windows TEMP can be the short 8.3 form of the same folder.
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'pulseboard-observation-')));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const outputDir = join(directory, 'proposals');
   await mkdir(outputDir);

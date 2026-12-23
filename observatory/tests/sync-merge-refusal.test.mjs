@@ -36,6 +36,9 @@ for (const [name, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
 
 // Execute the real merge step with inert command fakes. Any git command is the
 // replay boundary; the fake fails immediately instead of touching a repository.
+// Node on Windows cannot run the extensionless `gh` fake, so the helper would reach the real gh and GitHub. The
+// workflow itself runs only on Ubuntu.
+const posixOnly = { skip: process.platform === 'win32' && 'the gh fake is a POSIX script' };
 function runMergeStep(t, state, observedHead = HEAD) {
   const root = mkdtempSync(join(tmpdir(), 'pulseboard-merge-refusal-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -66,19 +69,19 @@ function runMergeStep(t, state, observedHead = HEAD) {
   return { ...result, replayed: existsSync(trace), summary: existsSync(join(root, 'summary.md')) ? readFileSync(join(root, 'summary.md'), 'utf8') : '' };
 }
 
-test('the real sync workflow does not replay BLOCKED despite misleading stale-branch prose', t => {
+test('the real sync workflow does not replay BLOCKED despite misleading stale-branch prose', posixOnly, t => {
   const result = runMergeStep(t, 'BLOCKED');
   assert.equal(result.replayed, false, result.stderr);
   assert.equal(result.status, 1);
 });
 
-test('the real sync workflow permits the existing replay path only for explicit BEHIND metadata', t => {
+test('the real sync workflow permits the existing replay path only for explicit BEHIND metadata', posixOnly, t => {
   const result = runMergeStep(t, 'BEHIND');
   assert.equal(result.replayed, true, result.stderr);
   assert.equal(result.status, 99, 'the inert git fake, not a real replay, was reached');
 });
 
-test('a post-refusal head movement is never replayed', t => {
+test('a post-refusal head movement is never replayed', posixOnly, t => {
   const result = runMergeStep(t, 'BEHIND', 'b'.repeat(40));
   assert.equal(result.replayed, false, result.stderr);
   assert.equal(result.status, 1);
