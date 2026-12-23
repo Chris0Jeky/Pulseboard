@@ -5,6 +5,8 @@ Uses pydantic-settings to load configuration from environment variables.
 """
 
 import json
+import re
+from ipaddress import ip_network
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -53,6 +55,29 @@ class Settings(BaseSettings):
         if isinstance(value, list) and all(isinstance(origin, str) for origin in value):
             return value
         raise ValueError("CORS origins must be a string or list of strings")
+
+    # Where http_json feeds may connect besides this computer: host names, addresses or networks.
+    http_feed_allowed_hosts: list[str] | str = []
+
+    @field_validator("http_feed_allowed_hosts", mode="before")
+    @classmethod
+    def parse_http_feed_allowed_hosts(cls, value: object) -> list[str]:
+        """Parse a JSON array, comma-separated string, or list, and refuse entries that could never match."""
+        if isinstance(value, str):
+            value = json.loads(value) if value.startswith("[") else value.split(",")
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise ValueError("HTTP feed hosts must be a string or list of strings")
+        hosts = [v.strip().lower().rstrip(".") for v in value if v.strip()]
+        for host in hosts:
+            try:
+                ip_network(host, strict=False)
+            except ValueError:
+                if not re.fullmatch(r"[a-z0-9_]([a-z0-9_.-]*[a-z0-9_])?", host):
+                    raise ValueError(
+                        f"HTTP feed host {host!r} must be a host name, address or network, "
+                        "without scheme, port or wildcard"
+                    ) from None
+        return hosts
 
     # Data Hub settings
     history_window_minutes: int = 10

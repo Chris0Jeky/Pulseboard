@@ -29,9 +29,9 @@ FEED_METADATA: Dict[str, dict] = {
     },
     "http_json": {
         "name": "HTTP JSON",
-        "description": "Poll a JSON HTTP endpoint and publish the response payload.",
+        "description": "Poll a JSON endpoint on this computer, or on a host listed in HTTP_FEED_ALLOWED_HOSTS.",
         "default_config": {
-            "url": "https://api.example.com/data",
+            "url": "http://localhost:8000/health",
             "interval_sec": 60,
             "method": "GET",
         },

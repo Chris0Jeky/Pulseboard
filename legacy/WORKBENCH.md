@@ -20,7 +20,7 @@ Pulseboard is a web-first, real-time dashboard platform that lets users monitor 
 - **Comprehensive testing** - Backend 85% coverage, Frontend 56 tests
 - **Three built-in feeds**:
   - System Metrics (CPU, RAM, disk usage via psutil)
-  - HTTP JSON (poll any JSON API)
+  - HTTP JSON (poll a JSON API on this computer, or on hosts you allow)
   - Crypto Prices (real-time cryptocurrency prices via CoinGecko)
 
 ## Missing feed data
@@ -365,16 +365,27 @@ Monitors system CPU, RAM, and optionally disk/network.
 
 ### HTTP JSON
 
-Polls any JSON HTTP endpoint.
+Polls a JSON endpoint on this computer. To reach anything else, list it in `HTTP_FEED_ALLOWED_HOSTS`
+(comma-separated) and restart the backend. Docker Compose reads it from `legacy/.env`; a backend started by
+hand reads `.env` in the folder it is started from, `legacy/backend`.
+
+
+- a host name (`api.github.com`) is allowed only where it resolves to a public address;
+- a private address must be listed itself, as an address or a network (`192.168.1.20`, `10.0.0.0/24`).
+
+The feed connects to the exact address it checked, does not follow redirects and ignores proxy settings
+from the environment. In Docker, "this computer" is the backend container. The API has no sign-in, so
+anyone who can reach it can make these feeds send any method and headers to any port on this computer and
+on the listed hosts, and read the answers. Do not expose it to a network you do not trust.
 
 **Config:**
 ```json
 {
-  "url": "https://api.example.com/data",
+  "url": "http://localhost:8000/health",
   "interval_sec": 60,
   "method": "GET",
   "headers": {},
-  "path": "data.metrics"
+  "path": "status"
 }
 ```
 
