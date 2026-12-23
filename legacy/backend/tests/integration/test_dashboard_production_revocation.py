@@ -108,3 +108,12 @@ async def test_expired_identity_error_closes_before_initial_state_or_pong(produc
     socket.close.assert_awaited_once_with(code=1008)
     socket.send_text.assert_not_awaited()
     assert dashboard_id not in hub.connections
+
+
+def test_open_dashboards_hold_no_pooled_connection(production_runtime):
+    client, engine, _hub, dashboard_id = production_runtime
+    with client.websocket_connect(f"/ws/dashboards/{dashboard_id}") as socket:
+        for _ in range(2):
+            socket.send_json({"type": "ping"})
+            assert socket.receive_json() == {"type": "pong"}
+            assert engine.pool.checkedout() == 0
