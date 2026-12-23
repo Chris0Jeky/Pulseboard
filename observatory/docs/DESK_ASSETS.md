@@ -15,6 +15,11 @@ from the implementation. Captures are generated test artifacts, not a separate
 mockup or a promise that production data exists. Use the synthetic scenario for
 public screenshots and retain the visible synthetic marking.
 
+The README picture `docs/assets/desk-overview-sample.png` is a capture of the running local Desk, not a
+mockup: `?demo=release` in Chromium at 1280 px wide, the page guide folded, cropped below the two Overview
+panels. Every figure in it is invented by `public/desk-demo.mjs`, and its dates are the day of capture.
+Retake it when the Overview changes visibly.
+
 The README loop in `docs/assets/Pulseboard-loop.svg` is a synthetic illustration,
 not a hosting receipt. Its seven project labels follow the probe registrations in
 `src/projects.mjs`; Taskdeck remains local-only. The sample Alibi event uses the

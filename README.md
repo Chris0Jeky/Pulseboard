@@ -2,9 +2,16 @@
 
 <img src="observatory/public/mark.svg" width="54" height="54" alt="Pulseboard mark">
 
-<p align="center"><img src="docs/assets/Pulseboard-loop.svg" alt="Pulseboard workflow, animated" width="100%"></p>
-
 **A private desk for a small portfolio: bounded signals, explicit gaps, and a next check that still carries its source, window and limits.**
+
+<p align="center"><img src="docs/assets/desk-overview-sample.png" alt="The Pulseboard Desk's Overview page with the Release wobble sample loaded: a label reading Synthetic demo, buttons to change or exit the sample, four summary figures (7 of 8 sites with session events, 3 things needing a look, 8,204 sessions, 95.4% of actions succeeded), two open alerts about the site Alibi, and a chart of session events per day." width="100%"></p>
+
+The Desk's Overview with a sample loaded. Every number in the picture is invented, not measured from any site.
+
+[Open the hosted Desk](https://pulseboard-observatory.commit-atlas.workers.dev) ·
+[Desk guide](observatory/docs/DESK_GUIDE.md) ·
+[Architecture](observatory/docs/DESK_ARCHITECTURE.md) ·
+[Hosting receipts](observatory/docs/HOSTING.md)
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.16-339933)](observatory/package.json)
@@ -15,10 +22,7 @@
 [![Workbench frontend](https://github.com/Chris0Jeky/Pulseboard/actions/workflows/workbench-frontend.yml/badge.svg)](https://github.com/Chris0Jeky/Pulseboard/actions/workflows/workbench-frontend.yml)
 [![Python package](https://github.com/Chris0Jeky/Pulseboard/actions/workflows/python-package.yml/badge.svg)](https://github.com/Chris0Jeky/Pulseboard/actions/workflows/python-package.yml)
 
-[Open the hosted Desk](https://pulseboard-observatory.commit-atlas.workers.dev) ·
-[Desk guide](observatory/docs/DESK_GUIDE.md) ·
-[Architecture](observatory/docs/DESK_ARCHITECTURE.md) ·
-[Hosting receipts](observatory/docs/HOSTING.md)
+<p align="center"><img src="docs/assets/Pulseboard-loop.svg" alt="Pulseboard workflow, animated" width="100%"></p>
 
 ## What it is
 
@@ -126,7 +130,7 @@ npm start
 
 Open `http://127.0.0.1:8788`.
 
-- **Try sample data** needs no token. Invented numbers stay in the tab.
+- **Try sample data** needs no token. Invented numbers stay in the tab. While a sample is open, **Change sample** takes you to the scenario picker and **Exit sample** closes it.
 - The runner prints a read token when it generates one. If you export `READ_TOKEN` (at least 32 characters) it uses that and does not print it. Shorter tokens are refused with 401.
 - The connect dialog can remember the token in this browser. Disconnect removes it. The token is never put in a URL or an export.
 - A clean database is empty on purpose. Local collection stays disabled unless `COLLECT_ENABLED=true` and you set the channel lists.
