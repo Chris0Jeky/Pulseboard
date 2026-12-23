@@ -1,0 +1,48 @@
+name: Set summary key
+# Hands the SUMMARY_READ_TOKEN repository secret to the Worker. It opens GET /v1/summary and nothing else.
+# Started only by hand or by the estate console's key program (observatory/docs/HOSTING.md, "Summary key"), which puts
+# the value in the repository secret first and deletes it there again once the Worker accepts it.
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: set-summary-key
+  cancel-in-progress: false
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Main only
+        # In the shell, because GitHub's own == ignores case and would let a branch named Main through.
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo '::error title=Not main::This workflow runs on main only. The Worker is unchanged.'
+            exit 1
+          fi
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install
+        run: npm ci --no-audit --no-fund
+        working-directory: observatory
+      - name: Set the Worker secret
+        working-directory: observatory
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SUMMARY_READ_TOKEN: ${{ secrets.SUMMARY_READ_TOKEN }}
+        # shell: bash turns on pipefail, so a failed write fails the step.
+        shell: bash
+        run: |
+          # Only a value the Worker can accept: it ignores a secret under 32 characters and an over-long header, and
+          # Wrangler trims a trailing newline. Anything else would switch the key off.
+          if ! [[ "$SUMMARY_READ_TOKEN" =~ ^[A-Za-z0-9_-]{32,128}$ ]]; then
+            echo '::error title=No summary key::The SUMMARY_READ_TOKEN repository secret is missing, or is not 32 to 128 letters, digits, dashes or underscores. The Worker is unchanged.'
+            exit 1
+          fi
+          # The value goes in through stdin (printf is a shell builtin), never as an argument.
+          printf '%s' "$SUMMARY_READ_TOKEN" | npx wrangler secret put SUMMARY_READ_TOKEN --env=""
