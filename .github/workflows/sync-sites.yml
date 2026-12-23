@@ -95,7 +95,8 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 2
+      # Every site at once: one that waits its turn behind other sites' CI has time to move past its checked commit.
+      max-parallel: 7
       # Same list as the prepare job.
       matrix:
         include:
@@ -149,7 +150,7 @@ jobs:
           if [ "$tested" != "$fresh" ]; then
             echo "::warning title=Site moved during the sync::${REPO} was checked at ${tested:0:7} and is now at ${fresh:0:7}; nothing was published. The next sync run checks the new commit."; exit 0
           fi
-          # Only two booleans cross from the prepare job's report; anything else in it is ignored.
+          # Only two booleans are read from the prepare job's report; anything else in it is ignored.
           jq -e '(.hostCheck.ok | type) == "boolean" and (.checkerRefreshed | type) == "boolean"' out/report.json > /dev/null \
             || { echo "::error::The prepare report is malformed"; exit 1; }
           check_ok="$(jq -r '.hostCheck.ok' out/report.json)"
@@ -286,16 +287,21 @@ jobs:
               esac
             done
             # Every check and status on the pull request, from Actions or elsewhere, must pass as well.
-            if ! checks="$(gh pr checks "$NUMBER" --repo "$REPO" --watch --fail-fast 2>&1)"; then
+            if checks="$(gh pr checks "$NUMBER" --repo "$REPO" --watch --fail-fast 2>&1)"; then
+              # Checks that were all skipped looked at nothing.
+              passed="$(gh pr checks "$NUMBER" --repo "$REPO" --json bucket -q 'map(select(.bucket == "pass")) | length')"
+              if [ "$passed" = 0 ]; then no_ci=true; fi
+            else
               case "$checks" in
-                *"no checks reported"*)
-                  # The prepare job's site check ran on the old base; after a replay only the site's own CI can
-                  # vouch for the new one, so a site without CI waits for the next sync run instead.
-                  if [ "$replayed" = true ]; then echo "::error title=No site CI after replay::${REPO} reports no checks for the replayed head, and the site check ran on the old base; the next sync run rechecks it."; exit 1; fi
-                  no_ci=true
-                  echo "::notice title=No site CI::${REPO} reports no checks for this head; the site's own check passed in the prepare job." ;;
+                *"no checks reported"*) no_ci=true ;;
                 *) echo "::error title=Site checks failed::${checks}"; exit 1 ;;
               esac
+            fi
+            if [ "$no_ci" = true ]; then
+              # The prepare job's site check ran on the old base; after a replay only the site's own CI can
+              # vouch for the new one, so a site without CI waits for the next sync run instead.
+              if [ "$replayed" = true ]; then echo "::error title=No site CI after replay::${REPO} reports no passing check for the replayed head, and the site check ran on the old base; the next sync run rechecks it."; exit 1; fi
+              echo "::notice title=No site CI::${REPO} reports no passing check for this head; the site's own check passed in the prepare job."
             fi
             current="$(gh pr view "$NUMBER" --repo "$REPO" --json headRefOid -q .headRefOid)"
             if [ "$current" != "$HEAD" ]; then echo "::error title=Head moved::The pull request changed while waiting; not merging."; exit 1; fi
@@ -309,6 +315,7 @@ jobs:
           replayed=false
           for attempt in 1 2 3; do
             wait_for_checks
+            if [ "$(gh pr view "$NUMBER" --repo "$REPO" --json state -q .state)" = MERGED ]; then echo "- ${REPO}: #${NUMBER} was already merged" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
             # The site can also move while its CI runs. Its own checker saw only the old base, so a change to the checker or
             # the synced files stops the merge, and without site CI any move does: nothing has looked at the new base.
             read_bases

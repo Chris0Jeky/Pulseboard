@@ -22,7 +22,8 @@ function workspace(t) {
   const root = mkdtempSync(join(tmpdir(), 'pulseboard-sync-')); t.after(() => rmSync(root, { recursive: true, force: true }));
   const origin = join(root, 'origin'); mkdirSync(origin); git(origin, 'init', '-q', '-b', 'main');
   commit(origin, 'observatory/check.local.mjs', 'export const pinned = 1;\n');
-  commit(origin, 'observatory.lock.json', '{"installs":{"public/pulse.js":{}}}\n');
+  commit(origin, 'observatory.lock.json', '{"installs":{"public/pulse.js":{},"docs/pulse.js":{}}}\n');
+  commit(origin, 'docs/pulse.js', 'current\n');
   commit(origin, 'public/pulse.js', 'old\n');
   return { root, origin, clone: () => { rmSync(join(root, 'site'), { recursive: true, force: true }); git(root, 'clone', '-q', origin, 'site'); } };
 }
@@ -35,7 +36,8 @@ function run(root, script, fakes, env = {}) {
 test('publish stops without an answer when the site moved after prepare checked it', t => {
   const { root, origin, clone } = workspace(t);
   clone();
-  const prepared = run(root, step('Sync and run the site check (no secrets in this job)'), 'node() { echo "{}"; }', { GITHUB_STEP_SUMMARY: join(root, 'summary.md').replaceAll('\\', '/') });
+  const moves = `node() { echo "{}"; git -C site -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m 'by site code'; }`;
+  const prepared = run(root, step('Sync and run the site check (no secrets in this job)'), moves, { GITHUB_STEP_SUMMARY: join(root, 'summary.md').replaceAll('\\', '/') });
   assert.equal(prepared.status, 0, prepared.text);
   assert.equal(readFileSync(join(root, 'out/base.txt'), 'utf8').trim(), git(origin, 'rev-parse', 'HEAD'));
   const publish = () => { clone(); return run(root, step('Rebuild from data only (no site code runs here)'), 'jq() { echo "reached the report" >&2; exit 9; }'); };
@@ -48,7 +50,7 @@ test('publish stops without an answer when the site moved after prepare checked 
 });
 
 /** Pushes a sync commit on the current base, lets `during` change the site while its checks run, then runs the merge step. */
-function merge(t, { ci, during = () => {}, refusals = 0 }) {
+function merge(t, { ci, during = () => {}, refusals = 0, state = 'OPEN', atMerge = ':' }) {
   const { root, origin, clone } = workspace(t);
   clone(); const site = join(root, 'site');
   git(site, 'switch', '-qc', 'pulseboard/sdk-sync'); const head = commit(site, 'public/pulse.js', 'new\n');
@@ -56,20 +58,20 @@ function merge(t, { ci, during = () => {}, refusals = 0 }) {
   git(site, 'push', '-q', 'origin', 'pulseboard/sdk-sync');
   writeFileSync(join(root, 'changed.txt'), 'public/pulse.js\n');
   during(origin);
-  const checks = ci ? 'return 0' : 'echo "no checks reported on the branch"; return 1';
-  const result = run(root, step('Merge when every check succeeds'), `sleep() { :; }\njq() { echo public/pulse.js; }
-    gh() { case "$1 $2" in "pr checks") ${checks} ;; "pr view") echo "$HEAD" ;; "pr merge") echo try >> ../tries.txt; [ "$(wc -l < ../tries.txt)" -gt ${refusals} ] || return 1; echo done > ../merged.txt ;; esac; }
+  const checks = ci === 'skipped' ? 'case "$*" in *bucket*) echo 0 ;; esac' : ci ? 'case "$*" in *bucket*) echo 1 ;; esac' : 'echo "no checks reported on the branch"; return 1';
+  const result = run(root, step('Merge when every check succeeds'), `sleep() { :; }\njq() { printf '%s\\n' public/pulse.js docs/pulse.js; }
+    gh() { case "$1 $2" in "pr checks") ${checks} ;; "pr view") case "$*" in *"--json state"*) echo ${state} ;; *) echo "$HEAD" ;; esac ;; "pr merge") echo try >> ../tries.txt; [ "$(wc -l < ../tries.txt)" -gt ${refusals} ] || { ${atMerge}; return 1; }; echo done > ../merged.txt ;; esac; }
     node() { :; }
     trap '[ ! -e ../merged.txt ] || echo MERGED' EXIT`, { NUMBER: '7', HEAD: head, BASE: 'main', BRANCH: 'pulseboard/sdk-sync', SDK: '3.0.0', GITHUB_SHA: 'a'.repeat(40) });
   return { ...result, origin, head };
 }
 
 test('an unmoved site merges, with or without its own CI', t => {
-  for (const ci of [true, false]) { const r = merge(t, { ci }); assert.equal(r.status, 0, r.text); assert.match(r.text, /MERGED/); }
+  for (const ci of [true, 'skipped', false]) { const r = merge(t, { ci }); assert.equal(r.status, 0, r.text); assert.match(r.text, /MERGED/); }
 });
 
 test('a change to the site checker, the lock or a synced file while checks run stops the merge, even with green CI', t => {
-  for (const path of ['observatory/check.local.mjs', 'observatory/check.mjs', 'observatory.lock.json', 'public/pulse.js']) {
+  for (const path of ['observatory/check.local.mjs', 'observatory/check.mjs', 'observatory.lock.json', 'public/pulse.js', 'docs/pulse.js']) {
     const r = merge(t, { ci: true, during: origin => commit(origin, path, 'changed\n') });
     assert.equal(r.status, 1, path); assert.match(r.text, /Base changed a synced file/); assert.doesNotMatch(r.text, /MERGED/);
   }
@@ -78,7 +80,9 @@ test('a change to the site checker, the lock or a synced file while checks run s
 test('an unrelated change to the site merges on green CI, and stops a site whose new base nothing checked', t => {
   const during = origin => commit(origin, 'README.md', 'hello\n');
   const checked = merge(t, { ci: true, during }); assert.equal(checked.status, 0, checked.text); assert.match(checked.text, /MERGED/);
-  const unchecked = merge(t, { ci: false, during }); assert.equal(unchecked.status, 1); assert.match(unchecked.text, /Base moved without site CI/); assert.doesNotMatch(unchecked.text, /MERGED/);
+  for (const ci of ['skipped', false]) {
+    const unchecked = merge(t, { ci, during }); assert.equal(unchecked.status, 1); assert.match(unchecked.text, /Base moved without site CI/); assert.doesNotMatch(unchecked.text, /MERGED/);
+  }
 });
 
 test('a site that refuses a branch behind its base gets the same bytes replayed on the new base', t => {
@@ -87,5 +91,13 @@ test('a site that refuses a branch behind its base gets the same bytes replayed 
   assert.equal(r.status, 0, r.text); assert.match(r.text, /Base moved/); assert.match(r.text, /MERGED/);
   assert.equal(git(r.origin, 'rev-parse', 'pulseboard/sdk-sync~1'), git(r.origin, 'rev-parse', 'main'), 'the pushed branch now sits on the new base');
   assert.equal(git(r.origin, 'show', 'pulseboard/sdk-sync:public/pulse.js'), 'new');
-  const stuck = merge(t, { ci: false, during, refusals: 1 }); assert.equal(stuck.status, 1); assert.doesNotMatch(stuck.text, /MERGED/);
+  // The base moves only as the merge is refused, so the replay happens and then finds no CI for the new base.
+  const atMerge = 'git -C ../origin -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m later';
+  const stuck = merge(t, { ci: false, atMerge, refusals: 1 });
+  assert.equal(stuck.status, 1); assert.match(stuck.text, /No site CI after replay/); assert.doesNotMatch(stuck.text, /MERGED/);
+});
+
+test('a pull request a person merged during the wait is a finished sync, not a failure', t => {
+  const r = merge(t, { ci: true, state: 'MERGED', during: origin => commit(origin, 'public/pulse.js', 'new\n') });
+  assert.equal(r.status, 0, r.text); assert.doesNotMatch(r.text, /MERGED|::error/);
 });

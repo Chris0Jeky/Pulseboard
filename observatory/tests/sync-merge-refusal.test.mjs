@@ -49,8 +49,9 @@ function runMergeStep(t, state, observedHead = HEAD) {
   fake('git', '[ -e "$REPLAY_TRACE.tried" ] || { echo unmoved; exit 0; }\necho reached >> "$REPLAY_TRACE"\nexit 99\n');
   fake('gh', `case "$*" in
     "run list "*) exit 0 ;;
-    "pr checks "*) exit 0 ;;
+    "pr checks "*) echo 1; exit 0 ;;
     "pr merge "*) : > "$REPLAY_TRACE.tried"; echo 'head branch is not up to date with the base branch' >&2; exit 1 ;;
+    *"--json state -q .state") printf OPEN ;;
     *"--json headRefOid -q .headRefOid") printf '%s' "$EXPECTED_HEAD" ;;
     *"--json mergeStateStatus -q .mergeStateStatus") printf '%s' "$TEST_STATE" ;;
     "pr view "*) printf '%s' "$TEST_METADATA" ;;
