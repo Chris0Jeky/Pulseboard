@@ -44,7 +44,10 @@ async def _allowed_addresses(url: httpx.URL, timeout: Any) -> list[str]:
     host = url.raw_host.decode("ascii").lower().rstrip(".")
     port = url.port or (443 if url.scheme == "https" else 80)
     lookup = asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    found = await asyncio.wait_for(lookup, httpx.Timeout(timeout).connect)
+    try:
+        found = await asyncio.wait_for(lookup, httpx.Timeout(timeout).connect)
+    except TimeoutError:
+        raise ValueError(f"Looking up {host} took longer than the feed's timeout") from None
     allowed: list[str] = []
     for *_, sockaddr in found:
         address = ip_address(sockaddr[0])
@@ -54,8 +57,8 @@ async def _allowed_addresses(url: httpx.URL, timeout: Any) -> list[str]:
             allowed.append(str(address))
     if not allowed:
         raise ValueError(
-            f"{host} is not on this computer and not allowed. Add it to HTTP_FEED_ALLOWED_HOSTS; "
-            "a private address must be listed itself, not only by name."
+            f"{host} is neither localhost nor allowed by HTTP_FEED_ALLOWED_HOSTS. "
+            "A private address must be listed itself, not only by name."
         )
     return allowed
 
@@ -117,12 +120,16 @@ class HttpJsonFeed(BaseFeed):
         addresses = await _allowed_addresses(url, timeout)
         headers = httpx.Headers(self.config.get("headers", {}))
         headers["Host"] = url.netloc.decode("ascii")
+        method = self.config.get("method", "GET").upper()
         # trust_env=False: a proxy from the environment would resolve and connect on its own.
-        async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+        # The explicit context keeps SSL_CERT_FILE and SSL_CERT_DIR working for private authorities.
+        async with httpx.AsyncClient(
+            trust_env=False, follow_redirects=False, verify=httpx.create_ssl_context()
+        ) as client:
             for index, address in enumerate(addresses):
                 try:
-                    return await client.request(
-                        method=self.config.get("method", "GET").upper(),
+                    response = await client.request(
+                        method=method,
                         url=url.copy_with(host=address),
                         headers=headers,
                         timeout=timeout,
@@ -132,4 +139,8 @@ class HttpJsonFeed(BaseFeed):
                 except (httpx.ConnectError, httpx.ConnectTimeout):
                     if index == len(addresses) - 1:
                         raise
+                    continue
+                # Errors about this response should name the configured URL, not the address.
+                response.request = httpx.Request(method, url)
+                return response
         raise AssertionError("unreachable: _allowed_addresses never returns an empty list")

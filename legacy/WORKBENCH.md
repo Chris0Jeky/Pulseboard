@@ -366,14 +366,17 @@ Monitors system CPU, RAM, and optionally disk/network.
 ### HTTP JSON
 
 Polls a JSON endpoint on this computer. To reach anything else, list it in `HTTP_FEED_ALLOWED_HOSTS`
-(comma-separated, see `.env.example`) and restart the backend:
+(comma-separated) and restart the backend. Docker Compose reads it from `legacy/.env`; a backend started by
+hand reads `.env` in the folder it is started from, `legacy/backend`.
+
 
 - a host name (`api.github.com`) is allowed only where it resolves to a public address;
 - a private address must be listed itself, as an address or a network (`192.168.1.20`, `10.0.0.0/24`).
 
 The feed connects to the exact address it checked, does not follow redirects and ignores proxy settings
 from the environment. In Docker, "this computer" is the backend container. The API has no sign-in, so
-anyone who can reach it can still read what these feeds return.
+anyone who can reach it can make these feeds send any method and headers to any port on this computer and
+on the listed hosts, and read the answers. Do not expose it to a network you do not trust.
 
 **Config:**
 ```json

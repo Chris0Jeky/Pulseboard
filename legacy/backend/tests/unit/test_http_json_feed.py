@@ -199,6 +199,34 @@ class TestHttpJsonTargets:
             await feed.fetch_data()
         assert [path for path, _ in seen] == ["/away"]
 
+    async def test_errors_name_the_configured_url(self, mock_hub, local_server):
+        """The connection uses an address; the message must not."""
+        port, _ = local_server
+        url = f"http://localhost:{port}/away"
+        with pytest.raises(httpx.HTTPStatusError, match=url):
+            await HttpJsonFeed(uuid4(), {"url": url}, mock_hub).fetch_data()
+
+    async def test_slow_lookup_says_so(self, mock_hub, monkeypatch):
+        """A bare TimeoutError would show the user an empty message."""
+
+        async def never(self, *_, **__):
+            await asyncio.sleep(60)
+
+        monkeypatch.setattr(asyncio.BaseEventLoop, "getaddrinfo", never)
+        config = {"url": "http://slow.example/", "timeout": 0.05}
+        with pytest.raises(ValueError, match="slow.example took longer"):
+            await HttpJsonFeed(uuid4(), config, mock_hub).fetch_data()
+
+    async def test_private_certificate_authority_still_works(
+        self, mock_hub, local_server, monkeypatch
+    ):
+        """SSL_CERT_FILE is read even though proxies are not."""
+        monkeypatch.setenv("SSL_CERT_FILE", "no-such-file.pem")
+        port, _ = local_server
+        feed = HttpJsonFeed(uuid4(), {"url": f"http://127.0.0.1:{port}/"}, mock_hub)
+        with pytest.raises(OSError):
+            await feed.fetch_data()
+
     async def test_environment_proxy_is_ignored(
         self, mock_hub, local_server, monkeypatch
     ):
