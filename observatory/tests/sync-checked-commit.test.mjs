@@ -8,6 +8,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 
+// From plain PowerShell `bash` can be WSL, which does not receive these variables; Git Bash sets MSYSTEM.
+const options = { skip: process.platform === 'win32' && !process.env.MSYSTEM && 'needs Git Bash' };
 const workflow = readFileSync(new URL('../../.github/workflows/sync-sites.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const step = name => {
   const text = workflow.split(`      - name: ${name}\n`)[1];
@@ -33,7 +35,7 @@ function run(root, script, fakes, env = {}) {
   return { status: result.status, text: result.stdout + result.stderr };
 }
 
-test('publish stops without an answer when the site moved after prepare checked it', t => {
+test('publish stops without an answer when the site moved after prepare checked it', options, t => {
   const { root, origin, clone } = workspace(t);
   clone();
   const moves = `node() { echo "{}"; git -C site -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m 'by site code'; }`;
@@ -66,18 +68,23 @@ function merge(t, { ci, during = () => {}, refusals = 0, state = 'OPEN', atMerge
   return { ...result, origin, head };
 }
 
-test('an unmoved site merges, with or without its own CI', t => {
+test('an unmoved site merges, with or without its own CI', options, t => {
   for (const ci of [true, 'skipped', false]) { const r = merge(t, { ci }); assert.equal(r.status, 0, r.text); assert.match(r.text, /MERGED/); }
 });
 
-test('a change to the site checker, the lock or a synced file while checks run stops the merge, even with green CI', t => {
+test('a change to the site checker, the lock or a synced file while checks run stops the merge, even with green CI', options, t => {
   for (const path of ['observatory/check.local.mjs', 'observatory/check.mjs', 'observatory.lock.json', 'public/pulse.js', 'docs/pulse.js']) {
     const r = merge(t, { ci: true, during: origin => commit(origin, path, 'changed\n') });
     assert.equal(r.status, 1, path); assert.match(r.text, /Base changed a synced file/); assert.doesNotMatch(r.text, /MERGED/);
   }
 });
 
-test('an unrelated change to the site merges on green CI, and stops a site whose new base nothing checked', t => {
+test('making a synced file executable counts as a change to it', options, t => {
+  const r = merge(t, { ci: true, during: origin => { git(origin, 'update-index', '--chmod=+x', 'docs/pulse.js'); git(origin, 'commit', '-qm', 'mode'); } });
+  assert.equal(r.status, 1); assert.match(r.text, /Base changed a synced file/);
+});
+
+test('an unrelated change to the site merges on green CI, and stops a site whose new base nothing checked', options, t => {
   const during = origin => commit(origin, 'README.md', 'hello\n');
   const checked = merge(t, { ci: true, during }); assert.equal(checked.status, 0, checked.text); assert.match(checked.text, /MERGED/);
   for (const ci of ['skipped', false]) {
@@ -85,19 +92,21 @@ test('an unrelated change to the site merges on green CI, and stops a site whose
   }
 });
 
-test('a site that refuses a branch behind its base gets the same bytes replayed on the new base', t => {
+test('a site that refuses a branch behind its base gets the same bytes replayed on the new base', options, t => {
   const during = origin => commit(origin, 'README.md', 'hello\n');
   const r = merge(t, { ci: true, during, refusals: 1 });
   assert.equal(r.status, 0, r.text); assert.match(r.text, /Base moved/); assert.match(r.text, /MERGED/);
   assert.equal(git(r.origin, 'rev-parse', 'pulseboard/sdk-sync~1'), git(r.origin, 'rev-parse', 'main'), 'the pushed branch now sits on the new base');
   assert.equal(git(r.origin, 'show', 'pulseboard/sdk-sync:public/pulse.js'), 'new');
+  const overtaken = merge(t, { ci: true, refusals: 1, atMerge: "echo later > ../origin/public/pulse.js; git -C ../origin -c user.name=t -c user.email=t@example.invalid commit -qam later" });
+  assert.equal(overtaken.status, 1); assert.match(overtaken.text, /Base changed a synced file/); assert.equal(git(overtaken.origin, 'show', 'main:public/pulse.js'), 'later');
   // The base moves only as the merge is refused, so the replay happens and then finds no CI for the new base.
   const atMerge = 'git -C ../origin -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m later';
   const stuck = merge(t, { ci: false, atMerge, refusals: 1 });
   assert.equal(stuck.status, 1); assert.match(stuck.text, /No site CI after replay/); assert.doesNotMatch(stuck.text, /MERGED/);
 });
 
-test('a pull request a person merged during the wait is a finished sync, not a failure', t => {
+test('a pull request a person merged during the wait is a finished sync, not a failure', options, t => {
   const r = merge(t, { ci: true, state: 'MERGED', during: origin => commit(origin, 'public/pulse.js', 'new\n') });
   assert.equal(r.status, 0, r.text); assert.doesNotMatch(r.text, /MERGED|::error/);
 });

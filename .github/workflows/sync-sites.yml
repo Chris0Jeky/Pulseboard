@@ -167,7 +167,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       - name: Look for a person's commits on the sync branch
         id: guard
-        if: steps.token.outputs.ready == 'true'
+        if: steps.report.outputs.changed != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.SITES_TOKEN }}
@@ -262,7 +262,7 @@ jobs:
             installs="$(jq -er '.installs | keys[]' observatory.lock.json)" || { echo "::error title=Unreadable lock::${REPO} observatory.lock.json lists no installs; not merging."; exit 1; }
             # One path per line, so a file name with spaces stays one path.
             while IFS= read -r path; do
-              if [ "$(git rev-parse -q --verify "$1:${path}" || true)" != "$(git rev-parse -q --verify "$2:${path}" || true)" ]; then
+              if [ "$(git ls-tree "$1" -- "$path")" != "$(git ls-tree "$2" -- "$path")" ]; then
                 echo "::error title=Base changed a synced file::${REPO} ${BASE} changed ${path} since this sync was built; the next sync run rebuilds on it."; exit 1
               fi
             done < <(sort -u ../changed.txt <(printf '%s\n' "$installs") <(printf '%s\n' observatory.lock.json observatory/check.mjs observatory/check.local.mjs))
