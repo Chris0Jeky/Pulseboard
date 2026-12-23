@@ -431,7 +431,10 @@ async def run(args):
             if not args.offline:
                 await page.evaluate("token => localStorage.setItem('pulseboard.desk.token', token)", TOKEN)
             await page.wait_for_timeout(450)
-            await page.locator('[data-view=overview]').click()  # draw again: a dropped answer must not be waiting in memory either
+            # Another view and back draws again: a dropped answer must not be waiting in memory either.
+            for view, title in [('signals', 'Alerts'), ('overview', 'Overview')]:
+                await page.locator(f'[data-view={view}]').click()
+                await expect(page.locator('#page-title')).to_have_text(title)
             await expect(page.locator('#mode')).to_have_text('SYNTHETIC DEMO')
             await expect(page.locator('#message')).to_contain_text('Sample data: ')
             if not args.offline:
