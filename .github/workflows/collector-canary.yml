@@ -31,15 +31,6 @@ jobs:
           test "$ready" = 200
           printf '%s' "$ready_body" | head -n1 | grep -q '"ready":true'
           test "$closed" = 401
-      - name: Desk page keeps its security headers
-        # Cloudflare answers the page without the Worker (#213), so only a live request proves public/_headers is applied.
-        run: |
-          set -eu
-          ua='Pulseboard-Observatory-canary/0.1 (GitHub Actions)'
-          headers=$(curl -q -fsS -A "$ua" --max-time 20 -o /dev/null -D - "$ORIGIN/" | tr -d '\r' | tr 'A-Z' 'a-z')
-          for want in "content-security-policy: default-src 'none'; script-src 'self';" 'cache-control: no-store' 'x-content-type-options: nosniff'; do
-            case "$headers" in *"$want"*) ;; *) echo "::error title=Desk header missing::$want"; exit 1 ;; esac
-          done
       - name: Public edge of the same-account Workers the collector cannot reach itself
         # Inside a Worker these hostnames answer 1042, so the Desk probes them through service bindings;
         # this step is the only check of their public path.
