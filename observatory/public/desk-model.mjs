@@ -164,7 +164,7 @@ export function reviewState(signal, reviews, now = Date.now()) {
   return review.state === 'acknowledged' ? 'acknowledged' : review.state === 'snoozed' ? 'snoozed' : 'open';
 }
 /** `stale` means the last refresh failed: the snapshot below is last-good history, not a current reading. */
-export function makeBrief(snapshot, signals, stale = false, activity = null) {
+export function makeBrief(snapshot, signals, stale = false, activity = null, activityFailed = false) {
   const projects = snapshot.projects;
   const eligible = projects.filter(project => project.collectionEligible).length;
   const admitted = projects.filter(project => project.collectionAdmitted).length;
@@ -174,8 +174,8 @@ export function makeBrief(snapshot, signals, stale = false, activity = null) {
     ...(stale === true ? ['REFRESH FAILED. Last-good snapshot; current health unknown.'] : []),
     `Window: ${new Date(snapshot.window.start).toISOString()} to ${new Date(snapshot.window.end).toISOString()} (end exclusive).`,
     '', `${projects.length} projects.`,
-    activity ? `${sum(activity.projects, p => sum(p.daily, d => d.views))} page views counted, not verified people, from ${activity.window.startDay} to ${activity.window.endDay} (UTC days, the last one partial).`
-      : 'Page-view counts were not read for this window.',
+    activity?.projects.some(p => p.admitted || p.daily.length) ? `${sum(activity.projects, p => sum(p.daily, d => d.views))} page views counted, not verified people, from ${activity.window.startDay} to ${activity.window.endDay} (UTC days, the last one partial). Counts read ${new Date(activity.generatedAt).toISOString()}${activityFailed ? '; the latest read failed' : ''}.`
+      : 'No page-view counts for this window.',
     ...(sessions > 0 ? [`${sessions} legacy sessions reported.`] : []),
     `Collection switch: ${snapshot.collectionEnabled ? 'enabled' : 'disabled'}. Legacy session-event admission: ${admitted}/${eligible} eligible projects. ${signals.length} rule observations.`, '',
     ...signals.flatMap(s => [`## ${s.title}`, s.detail, `Evidence: ${JSON.stringify(s.evidence)}`, `Next check: ${s.next}`, '']),

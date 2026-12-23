@@ -112,15 +112,15 @@ export function assertActivity(input, days) {
 /** Lifecycle and measurement events say a page ran, not what a visitor did, so they never count as a site's main action. */
 const NOT_ACTIONS = ['page.view', 'app.ready', 'app.error', 'duration.ms'];
 export const activityDays = ({ window }) => Array.from({ length: window.days }, (_, i) => new Date(Date.parse(window.startDay) + i * 86400000).toISOString().slice(0, 10));
-/** One site's Overview figures. Null when the reading has no such site: unknown, never zero. */
+/** One site's Overview figures. Null when the reading has no such site, or the collector takes no counts from it: unknown, never zero. */
 export function activityReading(activity, id) {
   const p = activity?.projects.find(x => x.id === id);
-  if (!p) return null;
-  return { admitted: p.admitted, total: p.daily.reduce((s, r) => s + r.n, 0), views: activityDays(activity).map(d => p.daily.find(r => r.day === d)?.views ?? 0),
+  if (!p || (!p.admitted && !p.daily.length)) return null;
+  return { total: p.daily.reduce((s, r) => s + r.n, 0), views: activityDays(activity).map(d => p.daily.find(r => r.day === d)?.views ?? 0),
     pageViews: p.daily.reduce((s, r) => s + r.views, 0), lastDay: p.daily.filter(r => r.n > 0).map(r => r.day).sort().at(-1) ?? null,
     action: p.events.filter(r => r.n > 0 && !NOT_ACTIONS.includes(r.event)).sort((a, b) => b.n - a.n || a.event.localeCompare(b.event))[0] ?? null };
 }
-/** The sample's activity is the same invented counts the sample's Usage view shows. */
+/** The sample's activity is the same invented counts the sample's Usage view shows, except that a site without events in the scenario has none here. */
 export function makeActivityDemo(snapshot) {
   const { days } = snapshot.window, reads = snapshot.projects.filter(p => p.collectionEligible).map(p => [p, makeStatisticsDemo(days, snapshot.generatedAt, p.id)]);
   return { schema: 'pulseboard.activity/1', mode: 'demo', generatedAt: snapshot.generatedAt, window: reads[0][1].window,
