@@ -186,7 +186,7 @@ function chart(projects, mini = false) {
     const max = Math.max(1, ...totals), points = totals.map((n, i) => `${i * 88 / Math.max(1, days.length - 1)},${22 - n / max * 19}`).join(' ');
     return svg('svg', { viewBox: '0 0 90 25', class: 'spark', role: 'img', 'aria-label': `Admitted events by UTC day: ${totals.join(', ')}` }, svg('polyline', { points, class: 'spark-line' }));
   }
-  const width = 680, left = 38, right = 8, plot = width - left - right, max = Math.max(1, ...totals);
+  const max = Math.max(1, ...totals), width = 680, left = Math.max(38, 12 + 7 * count(max).length), right = 8, plot = width - left - right;
   const image = svg('svg', { viewBox: `0 0 ${width} 190`, class: 'chart', role: 'img', 'aria-label': `Admitted event counts by UTC day. ${sum(totals)} events. The first and last calendar days can be partial.` });
   for (const ratio of [0, 0.5, 1]) {
     const y = 148 - ratio * 126;
