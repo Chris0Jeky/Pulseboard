@@ -10,7 +10,7 @@
  * CSSOM (element.style), which a strict `style-src` without 'unsafe-inline' does not block.
  */
 import { referrerDomain, referrerSource } from './referrers.mjs';
-export const SDK_VERSION = '3.3.1';
+export const SDK_VERSION = '3.3.2';
 const COUNT_BATCH = 20;
 const PRODUCT_BATCH = 20;
 const PRODUCT_BODY_LIMIT = 16384;
@@ -811,21 +811,28 @@ export function createPulseboard(config, runtime = globalThis) {
   }
 
   function buildBar() {
-    const bar = el('div', 'pb-bar', { ...SURFACE, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '6px 12px',
+    const bar = el('div', 'pb-bar', { ...SURFACE, padding: '4px 12px',
       width: '100%', boxSizing: 'border-box', borderBottom: '1px solid #374151' });
     bar.setAttribute('role', 'region');
     bar.setAttribute('aria-label', 'Beta notice for ' + cfg.label);
-    const text = el('p', 'pb-text', { margin: '0', flex: '1 1 20em' });
+    // The buttons sit beside the text. On a narrow screen their box gives way first (its large flex-shrink), so they
+    // stack in one column there instead of taking a line of their own under the text.
+    const line = el('div', 'pb-line', { display: 'flex', alignItems: 'center', gap: '8px' });
+    const text = el('p', 'pb-text', { margin: '0', flex: '1 1 28em', minWidth: '0', lineHeight: '1.35' });
+    const buttons = el('div', 'pb-buttons', { display: 'flex', flexWrap: 'wrap', gap: '6px', flex: '0 1000 auto' });
+    const press = { ...BUTTON, padding: '5px 8px', minWidth: '44px', flex: '1 0 auto' };
     text.append(el('strong', 'pb-beta', { background: '#fbbf24', color: '#111827', borderRadius: '4px', padding: '0 6px' }, 'Beta'),
       el('span', null, null, ' — thanks for helping test ' + cfg.label + '. We collect usage and diagnostics to improve it; no names, emails or IPs.'));
-    const choose = el('button', 'pb-choose', BUTTON, 'Choose');
-    const ok = el('button', 'pb-ok', { ...BUTTON, background: '#f9fafb', color: '#111827' }, 'OK');
+    const choose = el('button', 'pb-choose', press, 'Choose');
+    const ok = el('button', 'pb-ok', { ...press, background: '#f9fafb', color: '#111827' }, 'OK');
     choose.type = 'button'; ok.type = 'button';
     choose.setAttribute('aria-expanded', 'false');
     on(choose, 'click', () => openChoose());
     // OK accepts every category; in the EEA this is what turns Diagnostics and Journeys on.
     on(ok, 'click', () => { decide({ counts: true, diagnostics: true, journeys: true }); collapse(true); });
-    bar.append(text, choose, ok);
+    buttons.append(choose, ok);
+    line.append(text, buttons);
+    bar.append(line);
     ui.bar = bar; ui.chooseButton = choose;
     return bar;
   }

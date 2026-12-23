@@ -52,6 +52,7 @@ jobs:
         run: |
           ../.browser-venv/bin/python tests/keepalive-http-test.py
           ../.browser-venv/bin/python tests/sdk-keepalive-browser.py
+          ../.browser-venv/bin/python tests/notice-browser.py
       - name: Preserve error coverage browser evidence
         if: always()
         uses: actions/upload-artifact@v4
