@@ -194,8 +194,9 @@ Origin-checked, no authentication, no storage. Returns `{ "v": 1, "region": "eea
 Player-initiated feedback (`POST`, `pulseboard.feedback/1`) and survey answers or puzzle ratings (`PUT`,
 `pulseboard.survey/1` or `/2`), validated against a closed per-project registry (`src/surveys.mjs`). Admission:
 `COLLECT_ENABLED`, a valid session policy and the id in `COLLECT_VOICE_PROJECTS` (exact comma list,
-same rules as the other channel switches; Alibi only). Budget `<id>:voice` (default 300 writes a day,
-`voiceLimit`) plus the global `*:voice` (100 a day), with the product events' receipt-gated
+same rules as the other channel switches; Alibi only). Budgets: `<id>:voice` plus the global `*:voice`
+(100 a day) for feedback, `<id>:survey` plus `*:survey` (200 a day) for surveys and ratings; each project key defaults
+to 300 (`voiceLimit`). Both use the product events' receipt-gated
 two-budget batch. A resent feedback id is accepted as a duplicate and charged nothing; a survey or
 rating replaces the installation's earlier answer, so each installation counts once per survey and
 puzzle. Schema 5 adds `voice_feedback` and `voice_survey`.

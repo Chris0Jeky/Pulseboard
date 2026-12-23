@@ -198,7 +198,7 @@ Taskdeck is registered as local-only: no public origin, no probe, not on a colle
 6. [Private cost and run receipts](https://github.com/Chris0Jeky/Pulseboard/issues/23).
 7. [One legacy feed as bounded Desk evidence](https://github.com/Chris0Jeky/Pulseboard/issues/24).
 
-Also still open, and not implied by a green local test: jurisdiction for default-on statistics ([#99](https://github.com/Chris0Jeky/Pulseboard/issues/99)), the shared Voices daily budget ([#150](https://github.com/Chris0Jeky/Pulseboard/issues/150)), and survey writes that can overwrite a newer answer ([#218](https://github.com/Chris0Jeky/Pulseboard/issues/218)). There is no paging, automatic remediation, session replay or cross-product identity. A green demo is not a monitoring system.
+Also still open, and not implied by a green local test: jurisdiction for default-on statistics ([#99](https://github.com/Chris0Jeky/Pulseboard/issues/99)), and survey writes that can overwrite a newer answer ([#218](https://github.com/Chris0Jeky/Pulseboard/issues/218)). There is no paging, automatic remediation, session replay or cross-product identity. A green demo is not a monitoring system.
 
 ## Documentation
 

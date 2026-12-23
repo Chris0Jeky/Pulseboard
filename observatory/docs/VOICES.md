@@ -48,9 +48,11 @@ The usage plan (`USAGE_PLAN.md`) stores no cross-visit identifier and no free te
   `Access-Control-Allow-Methods: POST, PUT`, `Access-Control-Allow-Headers: Content-Type`, max age 600.
 - `content-type: application/json` only (a `charset` parameter is allowed); bodies are read with the existing bounded
   reader: 16 KiB, 5 seconds.
-- Budget: each accepted write reserves one unit under `<project>:voice` (default 300 a UTC day, overridable per project
-  as `voiceLimit` in `src/projects.mjs`) and one under the global key `*:voice` (100 a day, "Budget and storage"
-  below), charged with the same receipt-gated two-budget statement as product events: the project row is reserved only
+- Budget: feedback and surveys have separate budgets, so ratings cannot use up the room for written messages. An
+  accepted message reserves one unit under `<project>:voice` and one under the global key `*:voice` (100 a UTC day); an
+  accepted survey or rating reserves one under `<project>:survey` and one under `*:survey` (200 a day). Each project key
+  defaults to 300 a day, overridable per project as `voiceLimit` in `src/projects.mjs`, which sets both. The sizes are
+  explained in "Budget and storage" below. A write is charged with the same receipt-gated two-budget statement as product events: the project row is reserved only
   if the global row has room, the global row is charged only against that receipt, and the stored row is gated on the
   same receipt in the same D1 batch. Either budget full: `429` with `Retry-After: 3600`; nothing stored, neither charged.
 
@@ -168,7 +170,7 @@ old answer can replace the player's latest choice. v2 is v1 with `"v": 2` and on
 redaction; server-derived country and receipt time are not compared. A duplicate or stale answer is `202` so a queue
 drops the request instead of retrying it, and it answers so even when today's budget is full. A conflict is the
 producer's bug (two different payloads under one revision): drop it like a `400`, do not retry it. Classification, both
-budget reservations and the upsert run in one D1 batch, so a held write never debits `<id>:voice` or `*:voice`;
+budget reservations and the upsert run in one D1 batch, so a held write never debits `<id>:survey` or `*:survey`;
 `429` is answered only for a write that would change the row. Once an identity has a revision, an unrevisioned write
 can no longer replace it: a v1 request still queued in an older client is older than any revisioned edit.
 
@@ -284,8 +286,13 @@ The account is on Cloudflare's free plan, where one D1 database holds at most 50
 about 310 MB (`DESK_ARCHITECTURE.md`). A feedback row at the 2,000-character bound is about 2.5 KB with its indexes for
 Latin text (up to about 6 KB for three-byte scripts). The global `*:voice` key of 100 writes a day therefore bounds a
 year of feedback at about 100 × 2.5 KB × 365 ≈ 91 MB. Survey and rating updates replace rows in place and add no
-storage; a new survey row is under 1 KB. The per-project default of 300 is the contract's; while the global key is 100
-the global key binds first. Raise either only after measuring D1's reported size or moving to a paid plan.
+storage. A new rating row is about 0.4 KB and a survey row with a full 500-character Latin comment about 1 KB (measured
+in SQLite, 2026-12-23; about 2.2 KB for three-byte scripts), so the global `*:survey` key of 200 writes a day bounds 400
+days at about 200 × 1 KB × 400 ≈ 80 MB even if every write were a new row. Together with product events that is about
+480 MB for Latin text. It is an estimate, not a guarantee: a year of full-length three-byte text at both caps would be
+about 219 + 176 MB, and with product events at their cap about 705 MB (feedback alone already passed 500 MB that way).
+The survey limit was sized from these row sizes, not from D1's reported size, which was not read. The per-project default of 300 is the contract's; while the global keys are lower they bind first. Raise any of
+them only after measuring D1's reported size or moving to a paid plan.
 
 ## Retention
 

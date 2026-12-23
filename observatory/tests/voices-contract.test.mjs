@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { VOICE_REGISTRY, ALIBI_FAMILIES, ALIBI_TIERS, RATING_SURVEY, voiceRegistry } from '../src/surveys.mjs';
 import { parseFeedback, parseSurvey, validateFeedback, validateSurvey, redactVoiceText, cleanVoiceText, writtenInWindow, respondentHash,
-  FEEDBACK_KINDS, FEEDBACK_TEXT_MAX, COMMENT_MAX, VOICE_DEFAULT_LIMIT, VOICE_GLOBAL_LIMIT, VOICE_GLOBAL_KEY,
+  FEEDBACK_KINDS, FEEDBACK_TEXT_MAX, COMMENT_MAX, VOICE_DEFAULT_LIMIT, VOICE_GLOBAL_LIMIT, VOICE_GLOBAL_KEY, SURVEY_GLOBAL_LIMIT, SURVEY_GLOBAL_KEY,
   FEEDBACK_RETENTION_DAYS, SURVEY_RETENTION_DAYS } from '../src/voice-contract.mjs';
 import { voiceAdmission, exactProjectList } from '../src/admission.mjs';
 import { projects } from '../src/projects.mjs';
@@ -47,6 +47,7 @@ test('the registry holds exactly the two Alibi surveys, the route vocabulary and
   for (const id of ['mdviewer', 'nope', '__proto__', 'constructor', 7]) assert.equal(voiceRegistry(id), null, String(id));
   assert.deepEqual(FEEDBACK_KINDS, ['bug', 'idea', 'puzzle', 'praise', 'other']);
   assert.equal(VOICE_DEFAULT_LIMIT, 300); assert.equal(VOICE_GLOBAL_KEY, '*:voice'); assert.ok(VOICE_GLOBAL_LIMIT > 0);
+  assert.equal(SURVEY_GLOBAL_KEY, '*:survey'); assert.ok(SURVEY_GLOBAL_LIMIT > 0);
   assert.equal(FEEDBACK_RETENTION_DAYS, 365); assert.equal(SURVEY_RETENTION_DAYS, 400);
 });
 
