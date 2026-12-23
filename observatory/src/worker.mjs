@@ -1,7 +1,7 @@
 import { projects } from './projects.mjs';
 import { collectionAdmission, productAdmission, voiceAdmission } from './admission.mjs';
 import { validateBatch, readBounded, monitorTransition, monitorState, interval } from './contracts.mjs';
-import { validateStatBatch, statAdmission, batchDimensions, serverDimensions, CAPPED_DIMENSIONS, DIMENSION_CAP, SENTINELS } from './stat-contract.mjs';
+import { automated, validateStatBatch, statAdmission, batchDimensions, serverDimensions, CAPPED_DIMENSIONS, DIMENSION_CAP, SENTINELS } from './stat-contract.mjs';
 import { validateProductBatch, redactProps, consentRegion, PRODUCT_DEFAULT_LIMIT, PRODUCT_GLOBAL_LIMIT, PRODUCT_GLOBAL_KEY, PRODUCT_NAME } from './product-contract.mjs';
 import { readStatistics, READ_WINDOWS, AGGREGATE_RETENTION_DAYS } from './statistics.mjs';
 import { readActivity, withDeskReading } from './activity.mjs';
@@ -55,6 +55,8 @@ function readWindow(url, allowed = ['days']) {
 }
 /** A registered project with a public origin, or null (unknown and local-only ids are not found). */
 const publicProject = id => Object.hasOwn(projects, id) && projects[id].origin ? projects[id] : null;
+/** Answered like any admitted batch, so the page does not retry, but nothing is stored and no budget is used. */
+const notCounted = cors => json({ accepted: false, reason: 'automated' }, 202, cors);
 const preflight = cors => new Response(null, { status: 204, headers: { ...headers, ...cors,
   'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600' } });
 /** Voices share one preflight answer for both of their write methods (docs/VOICES.md "Admission"). */
@@ -274,6 +276,7 @@ export async function handle(request, env) {
       let productBody;
       try { productBody = await readBounded(request); } catch { return json({ error: 'invalid_body' }, 400, cors); }
       if (!validateProductBatch(productBody, productProject)) return json({ error: 'contract' }, 400, cors);
+      if (automated(request)) return notCounted(cors);
       const productNow = Date.now(), productDay = new Date(productNow).toISOString().slice(0, 10), productReceipt = crypto.randomUUID();
       const budgetKey = productId + ':product', productLimit = productProject.productLimit ?? PRODUCT_DEFAULT_LIMIT;
       const size = productBody.events.length;
@@ -402,6 +405,7 @@ export async function handle(request, env) {
       let statBody;
       try { statBody = await readBounded(request); } catch { return json({ error: 'invalid_body' }, 400, cors); }
       if (!validateStatBatch(statBody, statProject)) return json({ error: 'contract' }, 400, cors);
+      if (automated(request)) return notCounted(cors);
       const statNow = Date.now(), statDay = new Date(statNow).toISOString().slice(0, 10), statReceipt = crypto.randomUUID();
       const statReserve = env.DB.prepare(`INSERT INTO budget(project,day,used,receipt) SELECT ?,?,?,? WHERE ?<=?
         ON CONFLICT(project,day) DO UPDATE SET used=used+excluded.used,receipt=excluded.receipt
@@ -448,6 +452,7 @@ export async function handle(request, env) {
     let body;
     try { body = await readBounded(request); } catch { return json({ error: 'invalid_body' }, 400, cors); }
     if (!validateBatch(body, project)) return json({ error: 'contract' }, 400, cors);
+    if (automated(request)) return notCounted(cors);
     const now = Date.now(), day = new Date(now).toISOString().slice(0, 10), receipt = crypto.randomUUID();
     // The SELECT..WHERE guards the first batch of a UTC day; the ON CONFLICT branch guards every later one.
     const reserve = env.DB.prepare(`INSERT INTO budget(project,day,used,receipt) SELECT ?,?,?,? WHERE ?<=?

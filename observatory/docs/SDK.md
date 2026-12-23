@@ -39,6 +39,10 @@ npm run build:sdk -- alibi ../../Alibi public/pulseboard.js 0.12.0   # pin a rel
 The script only runs on the registered HTTPS origin, never under automation (`navigator.webdriver`), and
 does nothing else until the DOM is ready. A second copy on the same page is ignored.
 
+The collector also leaves out browsers whose User-Agent names `Claude/`, the Claude app's browser pane, which agents
+use to check sites and which reports no automation. It answers `202` with `"reason": "automated"` and stores nothing.
+To see a count arrive, use an ordinary browser.
+
 ### Content Security Policy
 
 ```

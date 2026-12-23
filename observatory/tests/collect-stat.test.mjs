@@ -41,6 +41,30 @@ test('valid aggregation writes statistics with zero raw events', async t => {
   assert.ok((await DB.prepare('SELECT received FROM statistics').first()).received > 0);
 });
 
+test("an agent's browser is answered but not counted, on all three routes", async t => {
+  const DB = database(t), env = { ...statEnv(DB), COLLECT_PRODUCT_PROJECTS: 'alibi' };
+  const pane = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Claude/19.56994.1 Chrome/156.0.8078.159 Safari/537.36 MSIX';
+  const session = crypto.randomUUID();
+  const bodies = {
+    '/v1/collect-stat/alibi': validBody(),
+    '/v1/product/alibi': { v: 1, session, release: '0.13.0', context: { device: 'desktop' }, events: [{ name: 'puzzle.completed', route: 'puzzle', seq: 1, ms: 5, props: {} }] },
+    '/v1/collect/alibi': { events: [{ v: 1, id: crypto.randomUUID(), session, seq: 1, event: 'action.requested', route: 'puzzle', release: '0.11.6' }] },
+  };
+  const rows = async () => (await DB.prepare('SELECT (SELECT COUNT(*) FROM statistics)+(SELECT COUNT(*) FROM product_events)+(SELECT COUNT(*) FROM events) AS stored, (SELECT COUNT(*) FROM budget) AS budget').first());
+  const send = (path, agent) => handle(new Request('https://collector.example' + path, { method: 'POST',
+    headers: { Origin: ALIBI_ORIGIN, 'Content-Type': 'application/json', 'User-Agent': agent }, body: JSON.stringify(bodies[path]) }), env);
+  for (const path of Object.keys(bodies)) {
+    const response = await send(path, pane);
+    assert.equal(response.status, 202, path);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), ALIBI_ORIGIN);
+    assert.deepEqual(await response.json(), { accepted: false, reason: 'automated' });
+  }
+  assert.deepEqual({ ...await rows() }, { stored: 0, budget: 0 });
+  // The same batches from the same browser without the app's name are counted, so the refusal is the name alone.
+  for (const path of Object.keys(bodies)) assert.equal((await (await send(path, pane.replace(/Claude\S+ /, ''))).json()).accepted, true, path);
+  assert.equal((await rows()).stored, 4);
+});
+
 test('repeated requests count repeatedly: no deduplication without identifiers', async t => {
   // At-most-once client delivery: the aggregate contract carries no identifiers,
   // so the collector cannot deduplicate; each admitted POST adds its counts again.

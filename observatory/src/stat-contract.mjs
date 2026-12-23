@@ -67,6 +67,9 @@ const ua = request => {
   const value = request?.headers?.get?.('user-agent');
   return typeof value === 'string' && value.length ? value.slice(0, 512) : null;
 };
+/** A visit by an agent, not a visitor. The Claude app's browser pane says navigator.webdriver is false, so the SDK
+ *  cannot tell; its User-Agent names Claude (measured 2026-12-23). */
+export const automated = request => /\bClaude\//.test(ua(request) ?? '');
 /** The User-Agent is classified into a closed vocabulary and discarded; the string is never stored or returned.
  *  Order matters: Edge, Samsung and Opera also claim Chrome, and every Chromium and iOS browser claims Safari. */
 export function classifyBrowser(value) {
