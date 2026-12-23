@@ -32,9 +32,8 @@ export async function readActivity(db, { days = 7, now = Date.now(), admittedPro
 
 /** A version can send errors without a count (the visitor turned counts off), so either source can bring a row. */
 function versionRows(counted, failed, admitted) {
-  const measured = admitted || failed.length > 0;
   const merge = rows => { const total = key => rows.reduce((n, row) => n + Number(row[key] ?? 0), 0), days = rows.flatMap(row => [row.firstDay, row.lastDay]).sort();
-    return { firstDay: days[0], lastDay: days.at(-1), n: total('n'), views: total('views'), errors: measured ? total('errors') : null }; };
+    return { firstDay: days[0], lastDay: days.at(-1), n: total('n'), views: total('views'), errors: total('errors') || (admitted ? 0 : null) }; };
   const all = [...counted, ...failed];
   return foldReleaseRows([...new Set(all.map(row => row.release))].sort().map(release => ({ release, ...merge(all.filter(row => row.release === release)) })),
     row => row.n + row.errors, merge);

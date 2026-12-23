@@ -105,7 +105,7 @@ export function assertActivity(input, days) {
       requireValue(day(r.day) >= w.startDay && r.day <= w.endDay && r.views <= r.n, 'Invalid activity day'); return r.day; }));
     unique(list(p.versions, 64).map(r => { exactKeys(r, ['release', 'firstDay', 'lastDay', 'n', 'views', 'errors']);
       [r.n, r.views, r.errors ?? 0].forEach(nonNegative);
-      requireValue(r.views <= r.n && (r.errors === null) === (p.versions[0].errors === null) && day(r.firstDay) >= w.startDay && day(r.lastDay) <= w.endDay && r.firstDay <= r.lastDay, 'Invalid activity version');
+      requireValue(r.views <= r.n && day(r.firstDay) >= w.startDay && day(r.lastDay) <= w.endDay && r.firstDay <= r.lastDay, 'Invalid activity version');
       return word(r.release); }));
     const total = (rows, key) => rows.reduce((s, r) => s + r[key], 0), named = event => total(p.events.filter(r => r.event === event), 'n');
     requireValue(total(p.events, 'n') === total(p.daily, 'n') && named('page.view') === total(p.daily, 'views') && total(p.versions, 'n') === total(p.daily, 'n')

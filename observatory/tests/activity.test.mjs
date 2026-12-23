@@ -60,6 +60,10 @@ test('the activity route needs the read token, a known window and a valid config
   assert.ok(body.projects.every(p => !Object.hasOwn(p, 'versions')), 'a Desk tab opened before versions existed keeps its shape');
   assertActivity(await (await get('?days=14&versions=1')).json(), 14);
   assert.equal((await get('?days=14&versions=2')).status, 400);
+  const today = new Date().toISOString().slice(0, 10);
+  await DB.prepare("INSERT INTO statistics(project,day,event,route,release,n,received) VALUES ('alibi',?,'page.view','home','1.0.0',5,1),('mdviewer',?,'page.view','home','unattributed',5,1)").bind(today, today).run();
+  const live = await (await get('?days=7&versions=1', TOKEN, { ...env, COLLECT_PRODUCT_PROJECTS: 'alibi' })).json();
+  assert.deepEqual(['alibi', 'mdviewer'].map(id => live.projects.find(p => p.id === id).versions[0].errors), [0, null], 'zero only where the collector takes errors');
   assert.deepEqual(body.projects.filter(p => p.admitted).map(p => p.id).sort(), ['alibi', 'mdviewer']);
   assert.ok((await (await get('?days=14', TOKEN, { ...env, COLLECT_ENABLED: 'false' })).json()).projects.every(p => !p.admitted), 'collection off admits nobody');
 });
@@ -78,6 +82,8 @@ test('browser errors are read from product events: a version without counts keep
   const a = assertActivity(await readActivity(DB, { days: 7, now, admittedProjects: ['alibi', 'quiet'], projects: registry }), 7), of = id => a.projects.find(p => p.id === id).versions;
   assert.deepEqual(of('alibi').map(v => [v.release, v.views, v.errors]), [['1.0.0', 30, 0], ['1.0.1', 0, 1]]);
   assert.equal(of('quiet')[0].errors, null);
+  const off = await readActivity(DB, { days: 7, now, errorProjects: [], projects: registry });
+  assert.deepEqual(off.projects[0].versions.map(v => v.errors), [null, 1], 'one old error does not make the other versions measured');
 });
 
 test('the Desk refuses an activity read whose shape, window or totals are wrong', async t => {
@@ -85,7 +91,7 @@ test('the Desk refuses an activity read whose shape, window or totals are wrong'
   const changes = [a => { a.schema = 'pulseboard.activity/2'; }, a => { a.extra = 1; }, a => { a.window.startDay = '2026-12-13'; },
     a => { a.projects[0].daily[0].n = 2; }, a => { a.projects[0].events[1].n = 15; a.projects[0].events[0].n = 41; }, a => { a.projects[0].daily[0].day = '2026-12-13'; },
     a => { a.projects[1].id = 'alibi'; }, a => { a.projects[0].daily[1].views = -1; }, a => { a.projects[0].events[0].event = '<b>'; }, a => { a.projects[0].admitted = 1; },
-    a => { a.projects[0].versions.pop(); }, a => { a.projects[0].versions[0].errors = null; }, a => { a.projects[0].versions[0].firstDay = '2026-12-19'; }, a => { a.projects[0].versions[0].release = '<b>'; }];
+    a => { a.projects[0].versions.pop(); }, a => { a.projects[0].versions[0].errors = -1; }, a => { a.projects[0].versions[0].firstDay = '2026-12-19'; }, a => { a.projects[0].versions[0].release = '<b>'; }];
   changes.forEach((change, i) => { const copy = structuredClone(good); change(copy); assert.throws(() => assertActivity(copy, 7), TypeError, `change ${i}`); });
   assert.throws(() => assertActivity(good, 14), TypeError);
   let call; requestActivity((url, init) => { call = { url, init }; }, { token: TOKEN, days: 14, signal: null });

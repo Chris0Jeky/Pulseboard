@@ -349,7 +349,7 @@ async def run(args):
           const today = Date.now(), day = back => new Date(today - back * 86400000).toISOString().slice(0, 10);
           return Response.json({ schema: 'pulseboard.activity/1', generatedAt: today, window: { startDay: day(6), endDay: day(0), days: 7, timezone: 'UTC', partialToday: true },
             projects: window.deskTestUncounted ? [{ id: 'alibi', admitted: false, events: [], daily: [], versions: [] }] : [{ id: 'alibi', admitted: true, events: [{ event: 'page.view', n: 1234 }, { event: 'puzzle.started', n: 7 }], daily: [{ day: day(0), n: 1241, views: 1234 }],
-                versions: [{ release: '0.24.0', firstDay: day(0), lastDay: day(0), n: 1230, views: 1224, errors: 0 }, { release: '0.23.9', firstDay: day(0), lastDay: day(0), n: 11, views: 10, errors: 0 }] },
+                versions: [{ release: '0.9.9', firstDay: day(0), lastDay: day(0), n: 11, views: 10, errors: 0 }, { release: '0.24.0', firstDay: day(0), lastDay: day(0), n: 1230, views: 1224, errors: 306 }] },
               { id: 'mdviewer', admitted: true, events: [], daily: [], versions: [] }] });
         }; }''')
         # A collector that takes no counts answers with empty, unadmitted sites: unknown, so still a dash.
@@ -367,6 +367,8 @@ async def run(args):
         await page.keyboard.press('Escape')
         await page.locator('[data-view=releases]').click()
         await expect(page.locator('#view tbody tr').first).to_contain_text('0.24.0')
+        await expect(page.locator('#view tbody tr').first.locator('td').last).to_have_text('25.0')
+        await expect(page.locator('#view')).to_contain_text('MDviewer: nothing counted in this window')
         await expect(page.locator('#view tbody tr').nth(1)).to_contain_text('Too few views')
         await page.locator('[data-view=overview]').click()
         results.append('Overview shows live counts, names a silent site and shows a refused read as a dash')

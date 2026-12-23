@@ -41,7 +41,7 @@ const guides = {
     'Review hides an alert on this browser for 7 days; Snooze hides it for an hour. It comes back sooner if the numbers change.',
     'Red is critical, amber is a warning, grey is a note.'],
   releases: ['Each row is one version of a site, highest version number first, with the days its counts arrived. Two versions can overlap while visitors still have the old page open.',
-    'Errors per 100 views compares versions with different traffic. It needs 20 views. One visitor can cause several errors, and visitors choose separately whether to send errors and views.',
+    'Errors per 100 views compares versions with different traffic. It needs 20 views. One visitor can cause several errors, and visitors choose separately whether to send errors and views. 0 can also mean the collector had reached its daily limit for error reports.',
     'A difference is a lead to look into, not proof that the new code caused it.'],
   connections: ['Live data comes from the collector. Connect with your read token (Connect live data, top right).',
     'The CommitAtlas and Developer Lens cards read a file you choose. Nothing is uploaded.',
@@ -319,15 +319,17 @@ function selectControl(label, id, options, value, change) {
 function versionsPanel() {
   const a = activityNow(), ps = state.snapshot.projects.filter(matches), known = ps.map(p => [p.label, a && activityReading(a, p.id)]).filter(([, r]) => r);
   const reads = known.filter(([, r]) => r.versions.length), unnamed = reads.filter(([, r]) => r.versions.every(v => v.release === 'unattributed')).map(([label]) => label);
+  const silent = known.filter(([, r]) => !r.versions.length).map(([label]) => label);
   // Labels that are not version numbers ('other', 'unattributed') go last.
   const numbered = v => /^\d/.test(v.release);
   const rows = reads.flatMap(([label, r]) => [...r.versions]
     .sort((x, y) => numbered(y) - numbered(x) || y.release.localeCompare(x.release, 'en', { numeric: true }))
     .map(v => [label, v.release === 'unattributed' ? 'No version name' : releaseLabel(v.release), v.firstDay, v.lastDay, count(v.views), v.errors === null ? 'Not measured' : count(v.errors),
       v.errors === null ? 'Not measured' : v.views >= MIN_OUTCOMES ? (v.errors / v.views * 100).toFixed(1) : 'Too few views']));
-  return panel('Versions in use', e('div', {}, rows.length ? e('div', { class: 'table-shell' }, table(['Site', 'Version', 'First day', 'Last day', 'Page views', 'Browser errors', 'Errors per 100 views'], rows))
+  return panel('Versions in use', e('div', {}, rows.length ? e('div', { class: 'table-shell versions' }, table(['Site', 'Version', 'First day', 'Last day', 'Page views', 'Browser errors', 'Errors per 100 views'], rows))
     : e('p', { class: 'muted' }, !ps.length ? 'No matching project. Clear the search.' : known.length ? 'No counts in this window.' : a?.projects.some(p => p.admitted) ? 'The collector takes no counts from the sites shown.' : countsMissing(a)),
   unnamed.length ? e('p', { class: 'muted' }, `${unnamed.join(', ')}: counts arrive without a version name, so a new version cannot be told from the old one.`) : null,
+  rows.length && silent.length ? e('p', { class: 'muted' }, `${silent.join(', ')}: nothing counted in this window.`) : null,
   a ? e('p', { class: 'tiny muted' }, `First and last day are inside this window (${a.window.startDay} to ${a.window.endDay}, UTC). Read ${date(a.generatedAt)}${countsFailed() ? '. The latest read failed; this is the previous one' : ''}.`) : null), tag('ALL SITES'));
 }
 function importControl(kind, label) {
