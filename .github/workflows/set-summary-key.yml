@@ -1,8 +1,17 @@
 name: Set summary key
-# Hands the SUMMARY_READ_TOKEN repository secret to the Worker. It opens GET /v1/summary and nothing else.
-# Started only by hand or by the estate console's key program (observatory/docs/HOSTING.md, "Summary key"), which puts
+# Hands one computer's summary key from its repository secret to the Worker secret of the same name. It opens
+# GET /v1/summary and nothing else.
+# Started only by hand or by the estate console's key program (observatory/docs/HOSTING.md, "Summary keys"), which puts
 # the value in the repository secret first and deletes it there again once the Worker accepts it.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      computer:
+        # No default: a console from before there were two keys must fail here, not replace the laptop's key.
+        description: Whose key to set
+        type: choice
+        options: [laptop, desktop]
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -34,15 +43,22 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          COMPUTER: ${{ inputs.computer }}
           SUMMARY_READ_TOKEN: ${{ secrets.SUMMARY_READ_TOKEN }}
+          SUMMARY_READ_TOKEN_DESKTOP: ${{ secrets.SUMMARY_READ_TOKEN_DESKTOP }}
         # shell: bash turns on pipefail, so a failed write fails the step.
         shell: bash
         run: |
+          case "$COMPUTER" in
+            laptop) name=SUMMARY_READ_TOKEN ;;
+            desktop) name=SUMMARY_READ_TOKEN_DESKTOP ;;
+            *) echo '::error title=No such computer::Choose laptop or desktop. The Worker is unchanged.'; exit 1 ;;
+          esac
           # Only a value the Worker can accept: it ignores a secret under 32 characters and an over-long header, and
           # Wrangler trims a trailing newline. Anything else would switch the key off.
-          if ! [[ "$SUMMARY_READ_TOKEN" =~ ^[A-Za-z0-9_-]{32,128}$ ]]; then
-            echo '::error title=No summary key::The SUMMARY_READ_TOKEN repository secret is missing, or is not 32 to 128 letters, digits, dashes or underscores. The Worker is unchanged.'
+          if ! [[ "${!name}" =~ ^[A-Za-z0-9_-]{32,128}$ ]]; then
+            echo "::error title=No summary key::The $name repository secret is missing, or is not 32 to 128 letters, digits, dashes or underscores. The Worker is unchanged."
             exit 1
           fi
           # The value goes in through stdin (printf is a shell builtin), never as an argument.
-          printf '%s' "$SUMMARY_READ_TOKEN" | npx wrangler secret put SUMMARY_READ_TOKEN --env=""
+          printf '%s' "${!name}" | npx wrangler secret put "$name" --env=""

@@ -36,6 +36,8 @@ async function ready(db) {
   if (row?.version !== SCHEMA_VERSION) throw new Error('schema version');
   return SCHEMA_VERSION;
 }
+/** One narrow key per computer that runs the estate console; each opens /v1/summary only (docs/HOSTING.md, "Summary keys"). */
+const SUMMARY_KEYS = ['SUMMARY_READ_TOKEN', 'SUMMARY_READ_TOKEN_DESKTOP'];
 async function authorized(request, secret) {
   if (typeof secret !== 'string' || secret.length < 32) return false;
   const supplied = request.headers.get('authorization') || '';
@@ -165,8 +167,8 @@ export async function handle(request, env) {
       return json({ ready: admission.valid, schema, collection, statistics, product, voices, probes: probeConfiguration(env) }, admission.valid ? 200 : 503);
     }
     if (url.pathname === '/v1/summary' && request.method === 'GET') {
-      // SUMMARY_READ_TOKEN opens this route and no other: a narrow key for the estate console (docs/HOSTING.md).
-      if (!await authorized(request, env.READ_TOKEN) && !await authorized(request, env.SUMMARY_READ_TOKEN)) return json({ error: 'unauthorized' }, 401);
+      const opens = await Promise.all(['READ_TOKEN', ...SUMMARY_KEYS].map(name => authorized(request, env[name])));
+      if (!opens.includes(true)) return json({ error: 'unauthorized' }, 401);
       // The console gets the Desk's own alerts and page views, worked out here, so no other tool re-implements the rules.
       const now = Date.now(), admission = collectionAdmission(env);
       const [base, desk, activity] = await Promise.all([summary(env.DB, now, admission),

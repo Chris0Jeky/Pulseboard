@@ -103,8 +103,8 @@ test('summary requires a sufficiently long bearer secret', withDB(async DB => {
   assert.equal((await handle(req('wrong'), env(DB))).status, 401);
   assert.equal((await handle(req('tiny'), { DB, READ_TOKEN: 'tiny' })).status, 401);
 }));
-test('SUMMARY_READ_TOKEN opens the summary and no other read', withDB(async DB => {
-  const narrow = 's'.repeat(40), both = { ...env(DB), SUMMARY_READ_TOKEN: narrow };
+for (const name of ['SUMMARY_READ_TOKEN', 'SUMMARY_READ_TOKEN_DESKTOP']) test(name + ' opens the summary and no other read', withDB(async DB => {
+  const narrow = 's'.repeat(40), both = { ...env(DB), [name]: narrow };
   const read = (path, token, e = both) => handle(new Request('https://x.test' + path, { headers: { Authorization: 'Bearer ' + token } }), e);
   assert.equal((await read('/v1/summary', narrow)).status, 200);
   assert.equal((await read('/v1/summary', both.READ_TOKEN)).status, 200);
@@ -112,7 +112,15 @@ test('SUMMARY_READ_TOKEN opens the summary and no other read', withDB(async DB =
     assert.notEqual((await read(path, narrow)).status, 200, path);
   assert.equal((await read('/v1/portfolio', narrow)).status, 401);
   assert.equal((await read('/v1/summary', narrow, env(DB))).status, 401);
-  assert.equal((await read('/v1/summary', 'tiny', { ...env(DB), SUMMARY_READ_TOKEN: 'tiny' })).status, 401);
+  assert.equal((await read('/v1/summary', 'tiny', { ...env(DB), [name]: 'tiny' })).status, 401);
+}));
+test('each summary key is replaced without touching the other', withDB(async DB => {
+  const laptop = 'l'.repeat(40), desktop = 'd'.repeat(40);
+  const read = (token, keys) => handle(new Request('https://x.test/v1/summary', { headers: { Authorization: 'Bearer ' + token } }), { ...env(DB), ...keys });
+  const status = async keys => [(await read(laptop, keys)).status, (await read(desktop, keys)).status];
+  assert.deepEqual(await status({ SUMMARY_READ_TOKEN: laptop, SUMMARY_READ_TOKEN_DESKTOP: desktop }), [200, 200]);
+  assert.deepEqual(await status({ SUMMARY_READ_TOKEN: laptop, SUMMARY_READ_TOKEN_DESKTOP: 'x'.repeat(40) }), [200, 401]);
+  assert.deepEqual(await status({ SUMMARY_READ_TOKEN: 'x'.repeat(40), SUMMARY_READ_TOKEN_DESKTOP: desktop }), [401, 200]);
 }));
 test('funnel counts ordered sessions, not ratios of independent event totals', withDB(async DB => {
   const session = crypto.randomUUID();
