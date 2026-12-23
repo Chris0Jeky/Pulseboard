@@ -263,8 +263,9 @@ Cloudflare sign-in. It never prints the value.
   for the Worker.
 - **After `npx wrangler rollback`:** an older Worker version brings back the secret it had, so a replaced or revoked key
   can work again. Wrangler refuses to change a secret while the latest version is not the deployed one (error 10215), so
-  first get a new version deployed (merge the fix, or run "Deploy observatory" by hand), then run `make` or `revoke`
-  once more. Until both are done the old key opens the summary. Not rehearsed.
+  first merge a fix or a revert into `main`, which deploys by itself, then run `make` or `revoke` once more. Until both
+  are done the old key opens the summary. Starting "Deploy observatory" by hand deploys the head of `main` and so undoes
+  the rollback: only once `main` is good. Not rehearsed.
 
 ## Read token: rotate, copy, recover
 

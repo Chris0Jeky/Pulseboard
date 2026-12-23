@@ -32,9 +32,10 @@ jobs:
         # shell: bash turns on pipefail, so a failed write fails the step.
         shell: bash
         run: |
-          # The Worker ignores a secret under 32 characters, so an empty or short value would switch the key off.
-          if [ "${#SUMMARY_READ_TOKEN}" -lt 32 ]; then
-            echo '::error title=No summary key::The SUMMARY_READ_TOKEN repository secret is missing or shorter than 32 characters. The Worker is unchanged.'
+          # Only a value the Worker can accept: it ignores a secret under 32 characters and an over-long header, and
+          # Wrangler trims a trailing newline. Anything else would switch the key off.
+          if ! [[ "$SUMMARY_READ_TOKEN" =~ ^[A-Za-z0-9_-]{32,128}$ ]]; then
+            echo '::error title=No summary key::The SUMMARY_READ_TOKEN repository secret is missing, or is not 32 to 128 letters, digits, dashes or underscores. The Worker is unchanged.'
             exit 1
           fi
           # The value goes in through stdin (printf is a shell builtin), never as an argument.
