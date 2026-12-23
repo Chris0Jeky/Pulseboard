@@ -63,6 +63,7 @@ test("an agent's browser is answered but not counted, on all three routes", asyn
   // The same batches from the same browser without the app's name are counted, so the refusal is the name alone.
   for (const path of Object.keys(bodies)) assert.equal((await (await send(path, pane.replace(/Claude\S+ /, ''))).json()).accepted, true, path);
   assert.equal((await rows()).stored, 4);
+  assert.equal((await (await send('/v1/collect-stat/alibi', pane.replace('Claude/', 'Jean-Claude/'))).json()).accepted, true);
 });
 
 test('repeated requests count repeatedly: no deduplication without identifiers', async t => {
