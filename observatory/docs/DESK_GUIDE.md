@@ -5,9 +5,9 @@
 Run `npm start` from `observatory/` on Node 22.16+. Nothing needs installing for the
 Desk runtime. Open the printed local address and choose **Try sample data**.
 
-Start with **Release wobble**. Open Alibi, inspect its route receipts and separate
-release cohorts, then open the Release lab. The failure fraction changed; the UI
-will not call that causal. Switch the replay to Before or Recovery and watch the
+Start with **Release wobble**. Open Alibi and inspect its routes and
+its **By version** table: the failure share changed between versions, and the UI will
+not call that causal. Switch the replay to Before or Recovery and watch the
 invented incident change. **Missing readings** makes freshness the problem;
 **Quiet portfolio** separates no usage evidence from failed availability;
 **Event pressure** shows admission limits. Demo allowance values are invented
@@ -23,6 +23,12 @@ Search filters the project register and signal views, not those portfolio totals
 The project register can be sorted by name, attention or page views. A site name
 opens its details, with a button to its Usage page. Small screens scroll the table internally.
 The charts also expose their daily counts as an accessible table.
+
+The **Releases** view (`3`) lists every site's versions from the same counts read: first
+and last day inside the window, page views, browser errors, and errors per 100 views once a
+version has 20 views. A site that sends no version name gets one row, since its versions
+cannot be told apart. Errors come from visitors who allow diagnostics, page views from
+visitors who allow counts.
 
 In the Signal inbox, open evidence before marking an observation reviewed.
 Acknowledgements last seven days and snoozes one hour, on this browser only.

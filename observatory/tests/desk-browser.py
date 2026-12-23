@@ -184,16 +184,18 @@ async def run(args):
         results.append('demo, search, evidence drawer and synthetic GitHub notebook')
         await page.locator('[data-view=releases]').click()
         await expect(page.locator('#page-title')).to_have_text('Releases')
-        await expect(page.locator('#view')).to_contain_text('percentage points')
-        await page.locator('#release-baseline').select_option('0.6.1')
-        await expect(page.locator('#view')).to_contain_text('Choose two different')
+        await expect(page.locator('#view table')).to_contain_text('0.12.0')
+        await expect(page.locator('#view')).to_contain_text('counts arrive without a version name')
+        await page.locator('#search').fill('zzz')
+        await expect(page.locator('#view')).to_contain_text('No matching project')
+        await page.locator('#search').fill('')
         await page.locator('[data-view=overview]').click()
         await expect(page.locator('#page-title')).to_have_text('Overview')
         await page.locator('#replay').fill('0')
         assert await page.locator('#view .state-chip.down').count() == 0
         await page.locator('#replay').fill('1')
         assert await page.locator('#view .state-chip.down').count() == 1
-        results.append('release guard and incident replay')
+        results.append('versions per site and incident replay')
         # Number keys switch views only outside form controls; the replay slider still has focus here.
         await page.locator('#page-title').focus()
         await page.keyboard.press('5')
@@ -346,8 +348,9 @@ async def run(args):
           if (!String(url).startsWith('/v1/activity')) return portfolio(url, init);
           const today = Date.now(), day = back => new Date(today - back * 86400000).toISOString().slice(0, 10);
           return Response.json({ schema: 'pulseboard.activity/1', generatedAt: today, window: { startDay: day(6), endDay: day(0), days: 7, timezone: 'UTC', partialToday: true },
-            projects: window.deskTestUncounted ? [{ id: 'alibi', admitted: false, events: [], daily: [] }] : [{ id: 'alibi', admitted: true, events: [{ event: 'page.view', n: 1234 }, { event: 'puzzle.started', n: 7 }], daily: [{ day: day(0), n: 1241, views: 1234 }] },
-              { id: 'mdviewer', admitted: true, events: [], daily: [] }] });
+            projects: window.deskTestUncounted ? [{ id: 'alibi', admitted: false, events: [], daily: [], versions: [] }] : [{ id: 'alibi', admitted: true, events: [{ event: 'page.view', n: 1234 }, { event: 'puzzle.started', n: 7 }], daily: [{ day: day(0), n: 1241, views: 1234 }],
+                versions: [{ release: '0.9.9', firstDay: day(0), lastDay: day(0), n: 11, views: 10, errors: 0 }, { release: '0.24.0', firstDay: day(0), lastDay: day(0), n: 1230, views: 1224, errors: 306 }] },
+              { id: 'mdviewer', admitted: true, events: [], daily: [], versions: [] }] });
         }; }''')
         # A collector that takes no counts answers with empty, unadmitted sites: unknown, so still a dash.
         await page.evaluate('window.deskTestUncounted = true')
@@ -362,6 +365,12 @@ async def run(args):
         await page.locator('.project-name button').filter(has_text='Alibi').click()
         await expect(page.locator('#detail')).to_contain_text('puzzle.started \u00b7 7')
         await page.keyboard.press('Escape')
+        await page.locator('[data-view=releases]').click()
+        await expect(page.locator('#view tbody tr').first).to_contain_text('0.24.0')
+        await expect(page.locator('#view tbody tr').first.locator('td').last).to_have_text('25.0')
+        await expect(page.locator('#view')).to_contain_text('MDviewer: nothing counted in this window')
+        await expect(page.locator('#view tbody tr').nth(1)).to_contain_text('Too few views')
+        await page.locator('[data-view=overview]').click()
         results.append('Overview shows live counts, names a silent site and shows a refused read as a dash')
         await page.evaluate('window.deskTestStatus = 503')
         await page.locator('#refresh').click()

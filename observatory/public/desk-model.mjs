@@ -43,17 +43,6 @@ export function unattributedEvents(releases) {
   const exact = releases.find(row => row.release === 'unattributed');
   return exact ? exact.events : releases.some(row => row.release === 'other') ? null : 0;
 }
-export function compareReleases(baseline, candidate) {
-  if (!baseline || !candidate || baseline.release === candidate.release || [baseline.release, candidate.release].some(release => ['unattributed', 'other'].includes(release))) {
-    return { supported: false, reason: 'Choose two different, attributed release cohorts.', delta: null };
-  }
-  const a = fraction(baseline.failed, baseline.completed + baseline.failed);
-  const b = fraction(candidate.failed, candidate.completed + candidate.failed);
-  const supported = Math.min(a.denominator, b.denominator) >= MIN_OUTCOMES;
-  return { supported, baseline: a, candidate: b, delta: supported ? b.value - a.value : null,
-    reason: supported ? 'Descriptive difference in reported outcomes. Different users, routes and time periods can explain it.'
-      : `At least ${MIN_OUTCOMES} reported outcomes per cohort are required. This is a display guard, not a significance test.` };
-}
 export function fingerprint(value) {
   let hash = 2166136261;
   for (const c of JSON.stringify(value)) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
@@ -109,7 +98,7 @@ export function buildSignals(snapshot, now = Date.now(), refreshFailed = false) 
     if (outcomes >= MIN_OUTCOMES && p.totals.failed / outcomes >= 0.1) add(p, 'outcomes.failure', 'warning', `${p.label}: many actions are failing`,
       'At least 10% of reported actions failed (out of 20 or more). A retried action can count more than once.',
       { failed: p.totals.failed, outcomes, interval: wilson(p.totals.failed, outcomes), threshold: 0.1, minimum: MIN_OUTCOMES },
-      'Compare versions on the Releases page, and check where the site reports its failures before concluding anything.');
+      'Compare versions in the site’s details, and check where the site reports its failures before concluding anything.');
     for (const operation of p.operations || []) {
       const evidence = { operation: operation.id, version: operation.version, attempts: operation.attempts,
         completed: operation.completed, failed: operation.failed, open: operation.open, retries: operation.retries,
@@ -143,7 +132,7 @@ export function buildSignals(snapshot, now = Date.now(), refreshFailed = false) 
           `${p.label}: many ${operation.id} attempts are failing`,
           'At least 10% of finished attempts failed. This describes what browsers reported; it is not a diagnosis.',
           { ...evidence, interval: wilson(operation.failed, resolved), resolved, threshold: 0.1 },
-          'Try it yourself, compare versions on the Releases page, and check where the site reports failures.');
+          'Try it yourself, compare versions in the site’s details, and check where the site reports failures.');
       }
     }
     const unattributed = unattributedEvents(p.releases);
@@ -152,7 +141,7 @@ export function buildSignals(snapshot, now = Date.now(), refreshFailed = false) 
       { unattributed: null, foldedEvents: p.releases.find(row => row.release === 'other').events, total: p.totals.events },
       'Try a shorter window to inspect individual labels. Do not treat missing attribution detail as zero.');
     if (unattributed !== null && p.totals.events > 0 && unattributed / p.totals.events >= 0.5) add(p, 'release.unattributed', 'note', `${p.label} events are missing version labels`,
-      'At least half of its events do not say which version of the site sent them, so Releases cannot compare them.', { unattributed, total: p.totals.events },
+      'At least half of its events do not say which version of the site sent them, so versions cannot be compared.', { unattributed, total: p.totals.events },
       'Register the version name in the collector and in the site’s Pulseboard setup.');
   }
   const rank = { critical: 0, warning: 1, note: 2 };

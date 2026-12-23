@@ -10,16 +10,6 @@ import { makeStatisticsDemo, usageQuestions } from '../public/desk-usage.mjs';
 import * as model from '../public/desk-model.mjs';
 
 const NOW = Date.UTC(2026, 9, 3, 12);
-test('the release comparator refuses a combined bucket as either cohort', () => {
-  const cohort = release => ({ release, failed: 20, completed: 80 });
-  for (const [a, b] of [['other', '1.0.0'], ['1.0.0', 'other'], ['unattributed', '1.0.0']]) {
-    const result = model.compareReleases(cohort(a), cohort(b));
-    assert.equal(result.supported, false, `${a}:${b}`);
-    assert.equal(result.delta, null);
-  }
-  assert.equal(model.compareReleases(cohort('1.0.0'), cohort('2.0.0')).supported, true);
-});
-
 test('release labels distinguish the combined bucket without changing real labels', () => {
   assert.equal(model.releaseLabel('other'), 'other (smaller versions combined)');
   assert.equal(model.releaseLabel('1.2.3'), '1.2.3');

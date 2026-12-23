@@ -1,4 +1,4 @@
-import { DAY, sum, count, percent, fraction, monitorState, monitorDisplay, buildSignals, compareReleases, reviewState, makeBrief, makeHandoff, releaseLabel, sourceControls } from './desk-model.mjs';
+import { DAY, sum, count, percent, monitorState, monitorDisplay, buildSignals, reviewState, makeBrief, MIN_OUTCOMES, makeHandoff, releaseLabel, sourceControls } from './desk-model.mjs';
 import { makeIdentifiedHandoff } from './desk-handoff-export.mjs';
 import { makeDemo, makeGithubDemo, makeProductDemo, makeProductEventsDemo, SCENARIOS } from './desk-demo.mjs';
 import { BRIDGE_MAX_BYTES, parseBridge, makePublicPulse, readLimitedJson, assertPortfolio } from './desk-bridge.mjs';
@@ -16,13 +16,13 @@ const REFRESH_MS = 30_000;
 /** The Overview is the page left open all day, so its counts are re-read less often than its site checks; Refresh reads both at once. */
 const ACTIVITY_MS = 5 * 60_000;
 const state = { snapshot: null, token: '', days: 7, scenario: 'release', phase: 1, query: '', sort: 'attention',
-  view: 'overview', reviewed: false, reviews: {}, releaseProject: '', baseline: '', candidate: '',
+  view: 'overview', reviewed: false, reviews: {},
   stale: false, busy: false, epoch: 0, controller: null, timer: null, export: null, error: '', imported: {}, pendingImport: null, publicSelection: [], github: {}, pin: null, activity: null, activityAt: 0, activityFor: 0, usage: null, product: null, voices: null, errors: { activity: '', usage: '', product: '', voices: '' }, reads: { activity: null, usage: null, product: null, voices: null }, usageProject: 'alibi', usageDays: 7,
   explorer: null, explorerName: '', plugin: null, guideClosed: {}, voiceKind: 'all', content: null, notice: '' };
 const views = {
   overview: ['Overview', 'Every site at a glance: which are up, how busy they are, and what needs you.'],
   signals: ['Alerts', 'Things the rules noticed. Open one to see why, then mark it reviewed or snooze it.'],
-  releases: ['Releases', 'Compare two versions of a site: did reported failures go up or down?'],
+  releases: ['Releases', 'Which version visitors are on, and whether a new one brought more errors.'],
   connections: ['Connections', 'Where the numbers come from, and the other tools this desk can read.'],
   usage: ['Usage', 'How much each site is used, and by what kind of visitor. Counts, never people.'],
   product: ['Product', 'What visitors do inside a site: steps, speed and errors.'],
@@ -40,8 +40,8 @@ const guides = {
     'See evidence shows the exact numbers behind an alert.',
     'Review hides an alert on this browser for 7 days; Snooze hides it for an hour. It comes back sooner if the numbers change.',
     'Red is critical, amber is a warning, grey is a note.'],
-  releases: ['Pick a site, then two versions: the baseline (the one you trust) and the candidate (usually the newer one).',
-    'Each line shows the share of reported failures, with a range of plausible values. A wide range means too little data to tell.',
+  releases: ['Each row is one version of a site, highest version number first, with the days its counts arrived. Two versions can overlap while visitors still have the old page open.',
+    'Errors per 100 views compares versions with different traffic. It needs 20 views. One visitor can cause several errors, and visitors choose separately whether to send errors and views. 0 can also mean the collector had reached its daily limit for error reports.',
     'A difference is a lead to look into, not proof that the new code caused it.'],
   connections: ['Live data comes from the collector. Connect with your read token (Connect live data, top right).',
     'The CommitAtlas and Developer Lens cards read a file you choose. Nothing is uploaded.',
@@ -212,10 +212,11 @@ function projectTable() {
 const activityNow = () => state.activity?.window.days === state.snapshot?.window.days ? state.activity : null;
 /** The counts on screen are older than the last attempt to read them, whichever of the two reads failed. */
 const countsFailed = () => state.snapshot?.mode === 'live' && Boolean(state.errors.activity || state.stale);
+const countsMissing = a => a ? 'The collector takes counts from no site yet.' : state.errors.activity ? `${state.errors.activity} Press Refresh to try again.` : 'Reading counts…';
 function overview() {
   const ps = state.snapshot.projects, open = signals().filter(signal => reviewState(signal, state.reviews) === 'open');
   const failed = state.stale && state.snapshot.mode === 'live', checked = ps.filter(p => p.probeExpected), passing = checked.filter(p => monitorDisplay(p, Date.now(), failed).state === 'up').length;
-  const a = activityNow(), counted = a?.projects.some(p => activityReading(a, p.id)), missing = a ? 'The collector takes counts from no site yet.' : state.errors.activity ? `${state.errors.activity} Press Refresh to try again.` : 'Reading counts…';
+  const a = activityNow(), counted = a?.projects.some(p => activityReading(a, p.id)), missing = countsMissing(a);
   const old = countsFailed() ? `Read ${date(a?.generatedAt)}; the latest read failed. ` : '';
   const reads = a ? ps.map(p => [p, activityReading(a, p.id)]).filter(([, r]) => r) : [], silent = reads.filter(([, r]) => !r.total).map(([p]) => p.label);
   const days = a ? activityDays(a) : [], views = days.map((_, i) => sum(reads, ([, r]) => r.views[i]));
@@ -252,8 +253,7 @@ function projectDetail(p, snapshot = state.snapshot, stale = state.stale) {
       if (signal) signalDetail(signal, evidenceSnapshot, evidenceStale);
     }),
     e('section', { class: 'drawer-section' }, e('h3', {}, 'Events by page'), e('div', { class: 'table-shell' }, table(['Page (route)', 'Events'], p.routes.map(r => [r.route, count(r.n)])))),
-    e('section', { class: 'drawer-section' }, e('h3', {}, 'By version'), e('div', { class: 'table-shell' }, table(['Version', 'Finished or failed', 'Failed', 'Time (95% took this long or less)'], p.releases.map(r => [releaseLabel(r.release), count(r.completed + r.failed), count(r.failed), r.duration ? `${count(r.duration.p95)} ms · ${count(r.duration.n)} samples` : 'No samples']))),
-      button('Compare versions →', () => { state.releaseProject = p.id; state.baseline = ''; state.candidate = ''; $('#detail-dialog').close(); navigate('releases'); }))]),
+    e('section', { class: 'drawer-section' }, e('h3', {}, 'By version'), e('div', { class: 'table-shell' }, table(['Version', 'Finished or failed', 'Failed', 'Time (95% took this long or less)'], p.releases.map(r => [releaseLabel(r.release), count(r.completed + r.failed), count(r.failed), r.duration ? `${count(r.duration.p95)} ms · ${count(r.duration.n)} samples` : 'No samples']))))]),
     e('section', { class: 'drawer-section' }, e('h3', {}, 'Builds, deploys and releases (GitHub)'), e('div', { id: 'github-evidence', 'data-project': p.id }, githubView(p.id))),
     e('section', { class: 'drawer-section' }, e('h3', {}, 'Limits of these numbers'), e('ul', {}, evidenceSnapshot.limitations.map(text => e('li', {}, text))))].filter(Boolean));
   showDialog('#detail-dialog');
@@ -316,36 +316,21 @@ function inbox() {
 function selectControl(label, id, options, value, change) {
   return e('label', { for: id }, label, e('select', { id, onChange: event => change(event.target.value) }, options.map(([val, text]) => e('option', { value: val, selected: val === value }, text))));
 }
-function releaseLab() {
-  const ps = state.snapshot.projects.filter(matches);
-  if (!ps.length) return empty('No matching project.', 'Clear the search to compare release cohorts.');
-  const p = ps.find(p => p.id === state.releaseProject) || ps.find(p => p.releases.length >= 2) || ps[0];
-  state.releaseProject = p.id;
-  // 'other' is the collector's fold of releases past the 64-row limit (src/release-label.mjs), never one cohort.
-  const releases = p.releases.filter(r => r.release !== 'unattributed' && r.release !== 'other');
-  const candidate = releases.find(r => r.release === state.candidate) || releases[0];
-  const baseline = releases.find(r => r.release === state.baseline) || releases.find(r => r.release !== candidate?.release);
-  const options = releases.map(r => [r.release, r.release]);
-  const controls = e('div', { class: 'comparison-selects' },
-    selectControl('Project', 'release-project', ps.map(p => [p.id, p.label]), p.id, id => { state.releaseProject = id; state.baseline = ''; state.candidate = ''; render(); }),
-    selectControl('Baseline (the version you trust)', 'release-baseline', options, baseline?.release, value => { state.baseline = value; render(); }),
-    selectControl('Candidate (the version to check)', 'release-candidate', options, candidate?.release, value => { state.candidate = value; render(); }));
-  if (releases.length < 2) return [controls, empty('Give each release a name.', 'Comparison needs two attributed release cohorts inside this window. Register release labels in the collector and the client SDK; events labelled unattributed cannot tell this story.')];
-  const result = compareReleases(baseline, candidate);
-  if (!result.baseline) return [controls, e('div', { class: 'notice' }, result.reason)];
-  const image = svg('svg', { class: 'interval-chart', viewBox: '0 0 700 160', role: 'img', 'aria-label': 'Reported failure proportions with descriptive 95% Wilson intervals. These are not a causal or significance test.' });
-  for (const [i, cohort] of [result.baseline, result.candidate].entries()) {
-    const y = 40 + i * 54, cls = i ? ' candidate' : '';
-    image.append(svg('text', { x: 0, y: y + 4, class: 'chart-text' }, i ? 'CANDIDATE' : 'BASELINE'), svg('line', { x1: 120, x2: 674, y1: y, y2: y, class: 'chart-grid' }));
-    if (cohort.interval) image.append(svg('line', { x1: 120 + cohort.interval[0] * 554, x2: 120 + cohort.interval[1] * 554, y1: y, y2: y, class: `interval-line${cls}` }), svg('circle', { cx: 120 + cohort.value * 554, cy: y, r: 4, class: `interval-point${cls}` }));
-  }
-  for (const tick of [0, 0.25, 0.5, 0.75, 1]) image.append(svg('text', { x: 120 + tick * 554, y: 136, class: 'chart-text', 'text-anchor': 'middle' }, `${tick * 100}%`));
-  return [controls, e('div', { class: 'comparison-stats' }, stat('Baseline: reported failures', percent(result.baseline.value), `${result.baseline.numerator} / ${result.baseline.denominator} outcomes`),
-    stat('Candidate: reported failures', percent(result.candidate.value), `${result.candidate.numerator} / ${result.candidate.denominator} outcomes`, 'orange'),
-    stat('Difference', result.delta === null ? 'Not enough data' : `${result.delta >= 0 ? '+' : ''}${(result.delta * 100).toFixed(1)} pp`, 'Candidate minus baseline; percentage points')),
-    panel('Failure share, with its uncertainty', e('div', {}, image, e('p', { class: 'tiny muted' }, '95% Wilson intervals are descriptive. Overlap is not used as a significance test.'))),
-    e('div', { class: 'notice' }, result.reason),
-    panel('Before calling it a regression', e('p', { class: 'muted' }, 'Check route mix, the time window, retries, instrumentation changes, and how much traffic each release saw. A deployment timestamp or a contribution spike cannot establish that a code change caused an outcome.'))];
+function versionsPanel() {
+  const a = activityNow(), ps = state.snapshot.projects.filter(matches), known = ps.map(p => [p.label, a && activityReading(a, p.id)]).filter(([, r]) => r);
+  const reads = known.filter(([, r]) => r.versions.length), unnamed = reads.filter(([, r]) => r.versions.every(v => v.release === 'unattributed')).map(([label]) => label);
+  const silent = known.filter(([, r]) => !r.versions.length).map(([label]) => label);
+  // Labels that are not version numbers ('other', 'unattributed') go last.
+  const numbered = v => /^\d/.test(v.release);
+  const rows = reads.flatMap(([label, r]) => [...r.versions]
+    .sort((x, y) => numbered(y) - numbered(x) || y.release.localeCompare(x.release, 'en', { numeric: true }))
+    .map(v => [label, v.release === 'unattributed' ? 'No version name' : releaseLabel(v.release), v.firstDay, v.lastDay, count(v.views), v.errors === null ? 'Not measured' : count(v.errors),
+      v.errors === null ? 'Not measured' : v.views >= MIN_OUTCOMES ? (v.errors / v.views * 100).toFixed(1) : 'Too few views']));
+  return panel('Versions in use', e('div', {}, rows.length ? e('div', { class: 'table-shell versions' }, table(['Site', 'Version', 'First day', 'Last day', 'Page views', 'Browser errors', 'Errors per 100 views'], rows))
+    : e('p', { class: 'muted' }, !ps.length ? 'No matching project. Clear the search.' : known.length ? 'No counts in this window.' : a?.projects.some(p => p.admitted) ? 'The collector takes no counts from the sites shown.' : countsMissing(a)),
+  unnamed.length ? e('p', { class: 'muted' }, `${unnamed.join(', ')}: counts arrive without a version name, so a new version cannot be told from the old one.`) : null,
+  rows.length && silent.length ? e('p', { class: 'muted' }, `${silent.join(', ')}: nothing counted in this window.`) : null,
+  a ? e('p', { class: 'tiny muted' }, `First and last day are inside this window (${a.window.startDay} to ${a.window.endDay}, UTC). Read ${date(a.generatedAt)}${countsFailed() ? '. The latest read failed; this is the previous one' : ''}.`) : null), tag('ALL SITES'));
 }
 function importControl(kind, label) {
   return e('label', { class: 'file-control' }, label, e('input', { id: `import-${kind}`, type: 'file', accept: '.json,application/json', onChange: async event => {
@@ -415,8 +400,8 @@ const siteReads = {
 };
 /** The Overview reads every site over the portfolio window; the site views read one site over their own. */
 const scope = kind => Object.hasOwn(wholeReads, kind) ? { days: state.days, project: null } : { days: state.usageDays, project: state.usageProject };
-const readFor = view => view === 'overview' ? 'activity' : Object.hasOwn(siteReads, view) ? view : null;
-/** Read only while the Overview, Usage, Product or Voices view is open: the 30 s portfolio poll pays for one of these reads on that view alone. */
+const readFor = view => ['overview', 'releases'].includes(view) ? 'activity' : Object.hasOwn(siteReads, view) ? view : null;
+/** Read only while the Overview, Releases, Usage, Product or Voices view is open: the 30 s portfolio poll pays for one of these reads on that view alone. */
 async function readSite(kind, asked = false) {
   // Keyed by read epoch, site and window, so a read cancelled by a change or disconnect cannot leave the view stuck busy.
   if (!kind || (kind === 'activity' && !asked && state.activityFor === state.days && Date.now() - state.activityAt < ACTIVITY_MS)) return;
@@ -783,7 +768,7 @@ function render() {
       e('li', {}, e('strong', {}, 'Dig into a site'), 'Usage shows who visits and from where; Product shows what they do inside.')),
     e('div', { class: 'onramp-actions' }, button('Connect live data', () => showDialog('#connect-dialog'), 'primary'), button('Try sample data', () => enterSample())))));
   else {
-    const content = state.view === 'overview' ? overview() : state.view === 'signals' ? inbox() : state.view === 'usage' ? usageView() : state.view === 'product' ? productView() : state.view === 'voices' ? voicesView() : releaseLab();
+    const content = state.view === 'overview' ? overview() : state.view === 'signals' ? inbox() : state.view === 'usage' ? usageView() : state.view === 'product' ? productView() : state.view === 'voices' ? voicesView() : versionsPanel();
     const list = Array.isArray(content) ? content : [content];
     // Usage and Product place their guide under the site picker, where the reading starts.
     view.replaceChildren(...(Object.hasOwn(siteReads, state.view) ? list : [guide(state.view), ...list]).filter(Boolean));
@@ -792,7 +777,7 @@ function render() {
 }
 function navigate(view) { if (!Object.hasOwn(views, view)) return; if (location.hash === '#' + view) { state.view = view; render(); } else location.hash = view; }
 function cancelRead() { state.epoch++; clearTimeout(state.timer); state.controller?.abort(); state.controller = null; state.busy = false; }
-function disconnect() { cancelRead(); state.token = ''; state.snapshot = null; state.stale = false; state.error = ''; state.imported = {}; state.pendingImport = null; state.export = null; state.publicSelection = []; state.github = {}; state.pin = null; state.activity = null; state.activityFor = 0; state.errors.activity = ''; state.usage = null; state.product = null; state.voices = null; state.errors = { activity: '', usage: '', product: '', voices: '' }; state.reads = { activity: null, usage: null, product: null, voices: null }; state.explorer = null; state.plugin = null; state.voiceKind = 'all'; state.content = null; state.drawerSnapshot = null; state.drawerStale = false; state.notice = ''; $('#suspected').value = ''; $('#alternative-check').value = ''; $('#notebook-summary').textContent = ''; $('#import-preview').textContent = ''; $('#export-confirm').checked = false; $('#token').value = ''; $('#export-preview').textContent = ''; $('#detail').replaceChildren(); for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); render(); }
+function disconnect() { cancelRead(); state.token = ''; state.snapshot = null; state.stale = false; state.error = ''; state.imported = {}; state.pendingImport = null; state.export = null; state.publicSelection = []; state.github = {}; state.pin = null; state.activity = null; state.activityFor = 0; state.usage = null; state.product = null; state.voices = null; state.errors = { activity: '', usage: '', product: '', voices: '' }; state.reads = { activity: null, usage: null, product: null, voices: null }; state.explorer = null; state.plugin = null; state.voiceKind = 'all'; state.content = null; state.drawerSnapshot = null; state.drawerStale = false; state.notice = ''; $('#suspected').value = ''; $('#alternative-check').value = ''; $('#notebook-summary').textContent = ''; $('#import-preview').textContent = ''; $('#export-confirm').checked = false; $('#token').value = ''; $('#export-preview').textContent = ''; $('#detail').replaceChildren(); for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); render(); }
 function loadDemo() { state.snapshot = makeDemo(state.scenario, { days: state.days, phase: state.phase }); state.activity = makeActivityDemo(state.snapshot); }
 function beginDemo() { disconnect(); loadDemo(); resetSiteReads(); }
 /** Entering on request lands on the source control: the empty state's button and the palette are gone by then. */

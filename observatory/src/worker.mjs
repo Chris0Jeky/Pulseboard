@@ -188,11 +188,13 @@ export async function handle(request, env) {
     // One read for the Overview: every site's counts, so it does not need one statistics read per site.
     if (url.pathname === '/v1/activity' && request.method === 'GET') {
       if (!await authorized(request, env.READ_TOKEN)) return json({ error: 'unauthorized' }, 401);
-      const days = readWindow(url);
+      const days = readWindow(url, ['days', 'versions']), asked = url.searchParams.getAll('versions');
       if (!WINDOWS.includes(days)) return json({ error: 'window', allowedDays: WINDOWS }, 400);
+      if (asked.length > 1 || (asked.length && asked[0] !== '1')) return json({ error: 'versions' }, 400);
       const admission = collectionAdmission(env);
       if (!admission.valid) return json({ error: 'invalid_collection_configuration', invalid: admission.invalid }, 503);
-      return json(await readActivity(env.DB, { days, admittedProjects: admission.enabled ? statAdmission(env) : [] }));
+      return json(await readActivity(env.DB, { days, versions: asked.length === 1, admittedProjects: admission.enabled ? statAdmission(env) : [],
+        errorProjects: admission.enabled ? productAdmission(env) : [] }));
     }
     const readMatch = /^\/v1\/statistics\/([a-z0-9-]{1,64})$/.exec(url.pathname);
     if (readMatch && request.method === 'GET') {

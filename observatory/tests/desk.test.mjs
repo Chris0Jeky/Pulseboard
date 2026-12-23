@@ -8,7 +8,7 @@ import { readPortfolio } from '../src/portfolio.mjs';
 import { handle } from '../src/worker.mjs';
 import { assets } from '../src/assets.mjs';
 import { makeDemo } from '../public/desk-demo.mjs';
-import { DAY, buildSignals, compareReleases, fraction, wilson, monitorState, reviewState, makeBrief, makeHandoff } from '../public/desk-model.mjs';
+import { DAY, buildSignals, fraction, wilson, monitorState, reviewState, makeBrief, makeHandoff } from '../public/desk-model.mjs';
 const now = Date.UTC(2026, 8, 10, 12);
 const config = { p: { label: 'Project', origin: 'https://example.test', probe: {}, dailyLimit: 1000 } };
 function database(t) {
@@ -98,17 +98,6 @@ test('zero and invalid Wilson samples abstain', () => {
 });
 test('Wilson interval bounds a valid proportion', () => {
   const [lo, hi] = wilson(50, 100); assert.ok(lo < 0.5 && hi > 0.5); assert.ok(Math.abs(lo - 0.4038) < 0.001);
-});
-test('release comparisons abstain below sample floor and on unattributed/equal labels', () => {
-  const a = { release: 'v1', completed: 19, failed: 0 };
-  const b = { release: 'v2', completed: 90, failed: 10 };
-  assert.equal(compareReleases(a, b).supported, false); assert.equal(compareReleases(a, b).delta, null);
-  assert.equal(compareReleases(a, a).supported, false);
-  assert.equal(compareReleases({ ...a, release: 'unattributed' }, b).supported, false);
-});
-test('release comparison preserves event denominators and percentage-point difference', () => {
-  const result = compareReleases({ release: 'v1', completed: 90, failed: 10 }, { release: 'v2', completed: 70, failed: 30 });
-  assert.equal(result.baseline.denominator, 100); assert.ok(Math.abs(result.delta - 0.2) < 1e-10);
 });
 test('demo scenarios are deterministic and total daily counts exactly reconcile', () => {
   for (const name of ['release', 'quiet', 'blind', 'pressure']) {

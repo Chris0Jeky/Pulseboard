@@ -51,12 +51,12 @@ What the Desk actually serves, from `observatory/public/index.html` and `observa
 
 | Surface | What you get |
 | --- | --- |
-| Overview, Alerts, Releases, Connections | Site checks, page views and main action per site, rule matches with evidence, release cohorts, and connections to protected reads. Keyboard: `1`–`4`, `/` to find a site, Ctrl/Cmd-K for the palette. |
+| Overview, Alerts, Releases, Connections | Site checks, page views and main action per site, rule matches with evidence, versions in use, and connections to protected reads. Keyboard: `1`–`4`, `/` to find a site, Ctrl/Cmd-K for the palette. |
 | Usage (`5`) | Aggregate counts by event, route and release, plus separate per-dimension totals. Questions are leads from independent counts, not per-player rates. |
 | Product (`6`) | Journeys for one tab session, web vitals as a p75 per route, error groups, and an explorer that reads raw events only when you ask. Alibi has a puzzle panel. |
 | Voices (`7`) | Written feedback, survey answers and puzzle ratings that a player chose to send. Text is rendered as text. |
 | Sample data | Four invented scenarios (release wobble, quiet portfolio, missing readings, event pressure) with a before/incident/recovery replay. They never reach collector storage. |
-| Release comparison | Failure fractions with a descriptive 95% Wilson interval, and a nearest-rank p95 duration. Overlap is not treated as a significance test. |
+| Release comparison | Per version: first and last day seen, page views, browser errors and errors per 100 views. Two independent counts, not proof that a version caused anything. |
 | Field notes and handoffs | Markdown or JSON you preview and confirm before download. Imported claims stay separate from live readings. |
 | GitHub evidence | One authenticated read, `GET /v1/github-evidence`, for the reviewed mapping. Today that mapping is Alibi only, and it stays off until `GITHUB_EVIDENCE_TOKEN` is set. |
 | Security Watch | Receipt ingestion code ships in `observatory/watch/`. Hosted `WATCH_ENABLED` is `false`. It is not a scanner and it does not page anyone. |

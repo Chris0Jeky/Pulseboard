@@ -177,6 +177,7 @@ nav kbd{margin-left:auto;font:12px var(--mono);color:var(--dim)}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th{font:650 12px/1.4 var(--sans);color:var(--muted);background:var(--panel2);letter-spacing:.05em;text-transform:uppercase;text-align:left;padding:12px 16px;border-bottom:1px solid var(--line);white-space:nowrap}
 td{padding:13px 16px;border-bottom:1px solid var(--line);vertical-align:middle}
+.versions td{white-space:nowrap}
 tr:last-child td{border-bottom:0}
 tbody tr:hover{background:var(--panel2)}
 th.right,td.right{text-align:right}
@@ -225,17 +226,7 @@ td.right .budget-meter{margin-left:auto}
 .drawer-section ul{padding-left:20px;font-size:13.5px;color:var(--muted)}
 .drawer-section li{margin:7px 0}
 .code-evidence{background:var(--bg);padding:14px;border:1px solid var(--line);border-radius:var(--radius-sm);font:12.5px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
-/* Releases */
-.comparison-selects{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px}
-.comparison-selects label{display:grid;gap:8px;font-size:14px;font-weight:600;color:var(--muted)}
-.comparison-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:22px}
-.comparison-stats .stat-value{font-size:30px}
 .notice{padding:14px 18px;border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:var(--radius-sm);margin:18px 0;font-size:14px;color:var(--ink);background:var(--warn-soft)}
-.interval-chart{width:100%;height:160px}
-.interval-line{stroke:var(--data);stroke-width:4;stroke-linecap:round}
-.interval-point{fill:var(--data)}
-.interval-line.candidate{stroke:var(--data-2)}
-.interval-point.candidate{fill:var(--data-2)}
 /* Connections */
 .connections-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .connection-card{min-height:175px}
@@ -322,7 +313,6 @@ h1{font-size:32px}
 .overview-grid{grid-template-columns:1fr}
 .topbar{height:60px}
 .source-bar{flex-wrap:wrap}.source-bar p{min-width:180px}.source-bar #demo{margin-left:auto}
-.comparison-selects{gap:10px}.comparison-stats .stat{padding:13px}.comparison-stats .stat-value{font-size:24px}
 .connections-grid{grid-template-columns:1fr}
 .guide-body{padding-left:18px}
 }
@@ -342,10 +332,6 @@ nav{display:flex;margin:0;gap:4px;overflow-x:auto}nav a{min-height:38px;padding:
 .stat{padding:14px}.stat-value{margin:8px 0 4px;font-size:26px}
 #view{padding-top:16px}
 .section-heading{align-items:flex-start;flex-direction:column;gap:6px}
-.comparison-selects{grid-template-columns:1fr 1fr}.comparison-selects label:first-child{grid-column:1/-1}
-.comparison-stats{grid-template-columns:1fr}
-.comparison-stats .stat{display:grid;grid-template-columns:1fr 1fr;align-items:center}
-.comparison-stats .stat-value{margin:0;text-align:right}.comparison-stats .stat-note{grid-column:1/-1}
 .page-footer{display:block}.page-footer span{display:block;margin:6px 0}
 .chart{height:160px}
 .flow-map{gap:9px;padding:16px}.flow-node{padding:10px}
