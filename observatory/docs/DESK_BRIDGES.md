@@ -30,8 +30,8 @@ only, so every other project keeps its closed list and malformed labels still
 fail closed. Because a sender can now mint distinct labels, the statistics and
 portfolio readers return at most 64 release rows: the 63 heaviest, plus one `other`
 row summing the rest, with no merged timings. Portfolio rows, including that combined
-row, are ordered by latest receipt after folding; see RELEASE_FOLDING.md. The Release lab never offers `other`
-as a cohort. The generated Alibi host checker compares the app version with the
+row, are ordered by latest receipt after folding; see RELEASE_FOLDING.md. The Releases page labels `other` as
+combined, never as one version. The generated Alibi host checker compares the app version with the
 installed artifact and prints the version, known releases and artifact hash.
 
 From a Pulseboard checkout, synchronize a candidate Alibi release with:
