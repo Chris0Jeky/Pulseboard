@@ -185,8 +185,8 @@ text nodes only, and its Content section joins those roll-ups with puzzle produc
 the tab. `/readyz` reports `voices: { configured, admitted }`. Storage: 100 feedback rows a day at the 2,000-character
 bound is about 91 MB a year and 200 new survey rows a day about 80 MB, next to product events' 310 MB.
 
-`/v1/summary` is the read for other tools: the estate console holds a key that opens this route only
-(`SUMMARY_READ_TOKEN`, `HOSTING.md`). It covers seven days. `attention` lists the Desk's own warnings and critical
+`/v1/summary` is the read for other tools: each estate console holds its own key that opens this route only
+("Summary keys" in `HOSTING.md`). It covers seven days. `attention` lists the Desk's own warnings and critical
 alerts (`project`, `label`, `rule`, `severity`, `title`, `detail`, `next`; never notes), worked out on the server by the
 same `buildSignals` the browser runs. Reviews and snoozes live in one browser, so `attention` ignores them. Each project carries `views`, its
 page views, `null` when no counts are taken or kept for it, and `lastCounted`, the last UTC day with a count inside the

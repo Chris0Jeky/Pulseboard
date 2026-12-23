@@ -241,31 +241,36 @@ folder, and delete it at the end.
 **Worker rollback** is separate: `npx wrangler rollback` puts back the previous Worker and its files but never touches
 D1. It has not been exercised on production either; the schema limits are in the usage plan v2 receipt below.
 
-## Summary key: a narrow key for the estate console
+## Summary keys: a narrow key for each estate console
 
-`SUMMARY_READ_TOKEN` is an optional Worker secret of at least 32 characters. It opens `GET /v1/summary` (site checks,
-page views and the Desk's alerts) and nothing else; every other read still needs `READ_TOKEN`, which none of the steps
-below read or change. Without the secret nothing changes. There is one key, so it serves one console at a time.
+Each computer that runs the estate console has its own optional Worker secret of at least 32 characters:
+`SUMMARY_READ_TOKEN` for the laptop, `SUMMARY_READ_TOKEN_DESKTOP` for the desktop. Each opens `GET /v1/summary` (site
+checks, page views and the Desk's alerts) and nothing else; every other read still needs `READ_TOKEN`, which none of the
+steps below read or change. Replacing or revoking one leaves the other working. A third computer needs a name in
+`SUMMARY_KEYS` (`src/worker.mjs`), in the workflow below and in the console's program.
 
-One program makes, replaces and revokes it: `pulseboard-key` in the estate-console repository, run on the computer and
-under the Windows account the console runs as. It needs `gh` signed in with write access to this repository, and no
-Cloudflare sign-in. It never prints the value.
+One program makes, replaces and revokes them: `pulseboard-key` in the estate-console repository, run on the computer and
+under the Windows account the console runs as. It picks the secret by the computer's name and refuses a computer it does not
+know. It needs `gh` signed in with write access to this repository, and no Cloudflare sign-in. It never prints the value.
+A console from before 23 December 2026 cannot say whose key to set, so GitHub refuses its run and the Worker is unchanged:
+update the console first.
 
 - **Make or replace:** `py -3 -m estate_console pulseboard-key make`. It makes a random value in memory, pipes it to the
-  `SUMMARY_READ_TOKEN` repository secret and starts the "Set summary key" workflow
+  repository secret with this computer's name for it and starts the "Set summary key" workflow
   (`.github/workflows/set-summary-key.yml`, by hand and on `main` only), which pipes it to the Worker. Once the Worker
   answers 200 on `/v1/summary` and 401 on `/v1/portfolio`, it stores the value in the Windows vault. The old key stops
   working at the switch.
 - **The repository secret does not stay.** The program deletes it when it ends, also after a failure, so the value lives
   only in the Worker and the vault. The workflow alone therefore fails with "No summary key" and changes nothing.
 - **Revoke:** `py -3 -m estate_console pulseboard-key revoke`. The Worker gets a random value that nobody keeps, and the
-  vault entry goes. With a Cloudflare sign-in, `npx wrangler secret delete SUMMARY_READ_TOKEN --env=""` does the same
-  for the Worker.
+  vault entry goes. With a Cloudflare sign-in, `npx wrangler secret delete <name> --env=""` does the same for the
+  Worker.
 - **After `npx wrangler rollback`:** an older Worker version brings back the secret it had, so a replaced or revoked key
   can work again. Wrangler refuses to change a secret while the latest version is not the deployed one (error 10215), so
-  first merge a fix or a revert into `main`, which deploys by itself, then run `make` or `revoke` once more. Until both
-  are done the old key opens the summary. Starting "Deploy observatory" by hand deploys the head of `main` and so undoes
-  the rollback: only once `main` is good. Not rehearsed.
+  first merge a fix or a revert into `main`, which deploys by itself, then run `make` or `revoke` once more on each
+  computer whose key changed since the restored version. Until both are done the old key opens the summary. Starting
+  "Deploy observatory" by hand deploys the head of `main` and so undoes the rollback: only once `main` is good. Not
+  rehearsed.
 
 ## Read token: rotate, copy, recover
 
