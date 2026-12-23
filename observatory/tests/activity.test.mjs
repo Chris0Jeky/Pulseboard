@@ -83,3 +83,21 @@ test('a site that sends only counts raises no session-event alert, and the expor
   assert.match(makeBrief(s, [], false, a), new RegExp(`${views} page views counted, not verified people`));
   assert.match(makeBrief(s, []), /No page-view counts for this window/);
 });
+
+test('the summary carries the Desk\'s own alerts and page views, and null for a site that is not measured', async t => {
+  const at = Date.now(), today = new Date(at).toISOString().slice(0, 10);
+  const DB = await seeded(t, [['alibi', today, 'page.view', 'home', '1', 5], ['alibi', today, 'app.ready', 'home', '1', 9]]);
+  const probe = (project, state, checked) => DB.prepare(`INSERT INTO probes(project,state,successes,failures,checked,status,duration)
+    VALUES (?,?,0,3,?,200,9)`).bind(project, state, checked).run();
+  await probe('alibi', 'down', at); await probe('mdviewer', 'up', at - 3 * 3600_000);
+  const env = { DB, READ_TOKEN: TOKEN, COLLECT_ENABLED: 'true', COLLECT_STAT_PROJECTS: 'alibi,wealthlens' };
+  const get = extra => handle(new Request('https://desk.test/v1/summary', { headers: { Authorization: `Bearer ${TOKEN}` } }), { ...env, ...extra });
+  const body = await (await get()).json(), site = id => body.projects.find(p => p.id === id);
+  assert.deepEqual([site('alibi').views, site('alibi').lastCounted], [5, today]);
+  assert.deepEqual([site('wealthlens').views, site('wealthlens').lastCounted], [0, null], 'measured, and nothing came');
+  assert.equal(site('mdviewer').views, null, 'not measured is not zero');
+  assert.deepEqual(body.attention.map(a => [a.project, a.rule, a.severity]), [['alibi', 'monitor.down', 'critical'], ['mdviewer', 'monitor.stale', 'warning']]);
+  assert.deepEqual(Object.keys(body.attention[0]), ['project', 'label', 'rule', 'severity', 'title', 'detail', 'next']);
+  const off = await (await get({ COLLECT_ENABLED: 'false' })).json();
+  assert.deepEqual(['alibi', 'wealthlens'].map(id => off.projects.find(p => p.id === id).views), [5, null], 'kept counts stay readable; none taken is unknown');
+});
