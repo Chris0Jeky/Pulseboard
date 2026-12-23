@@ -238,8 +238,8 @@ D1. It has not been exercised on production either; the schema limits are in the
 
 ## Summary token: a narrow key for the estate console
 
-`SUMMARY_READ_TOKEN` is an optional Worker secret of at least 32 characters. It opens `GET /v1/summary` and nothing
-else; every other read still needs `READ_TOKEN`. The owner sets it under the Worker's Variables and Secrets and stores it
+`SUMMARY_READ_TOKEN` is an optional Worker secret of at least 32 characters. It opens `GET /v1/summary` (site checks,
+page views and the Desk's open alerts) and nothing else; every other read still needs `READ_TOKEN`. The owner sets it under the Worker's Variables and Secrets and stores it
 with claude-config's `agent_keys.py accept console-pulseboard-read`, which keeps it in the Windows vault for 90 days.
 Deleting the secret revokes it. Without the secret nothing changes.
 

@@ -4,7 +4,7 @@ import { validateBatch, readBounded, monitorTransition, monitorState, interval }
 import { validateStatBatch, statAdmission, batchDimensions, serverDimensions, CAPPED_DIMENSIONS, DIMENSION_CAP, SENTINELS } from './stat-contract.mjs';
 import { validateProductBatch, redactProps, consentRegion, PRODUCT_DEFAULT_LIMIT, PRODUCT_GLOBAL_LIMIT, PRODUCT_GLOBAL_KEY, PRODUCT_NAME } from './product-contract.mjs';
 import { readStatistics, READ_WINDOWS, AGGREGATE_RETENTION_DAYS } from './statistics.mjs';
-import { readActivity } from './activity.mjs';
+import { readActivity, withDeskReading } from './activity.mjs';
 import { readProduct, readProductEvents, EVENTS_DEFAULT_LIMIT } from './product.mjs';
 import { readVoices } from './voices.mjs';
 import { readPortfolio, WINDOWS, VERSIONS } from './portfolio.mjs';
@@ -166,7 +166,12 @@ export async function handle(request, env) {
     if (url.pathname === '/v1/summary' && request.method === 'GET') {
       // SUMMARY_READ_TOKEN opens this route and no other: a narrow key for the estate console (docs/HOSTING.md).
       if (!await authorized(request, env.READ_TOKEN) && !await authorized(request, env.SUMMARY_READ_TOKEN)) return json({ error: 'unauthorized' }, 401);
-      return json(await summary(env.DB, Date.now(), collectionAdmission(env)));
+      // The console gets the Desk's own alerts and page views, worked out here, so no other tool re-implements the rules.
+      const now = Date.now(), admission = collectionAdmission(env);
+      const [base, desk, activity] = await Promise.all([summary(env.DB, now, admission),
+        readPortfolio(env.DB, { days: 7, version: 3, now, collectionEnabled: admission.enabled, admittedProjects: admission.admitted }),
+        readActivity(env.DB, { days: 7, now, admittedProjects: admission.enabled && admission.valid ? statAdmission(env) : [] })]);
+      return json(withDeskReading(base, desk, activity));
     }
     if (url.pathname === '/v1/portfolio' && request.method === 'GET') {
       if (!await authorized(request, env.READ_TOKEN)) return json({ error: 'unauthorized' }, 401);

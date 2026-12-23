@@ -1,6 +1,7 @@
 /** Every public site's aggregate counts in one read, for the Desk's Overview. The per-site detail stays in statistics.mjs. */
 import { projects as registry } from './projects.mjs';
 import { WINDOWS } from './portfolio.mjs';
+import { buildSignals, sum } from '../public/desk-model.mjs';
 
 export async function readActivity(db, { days = 7, now = Date.now(), admittedProjects = [], projects = registry } = {}) {
   if (!WINDOWS.includes(days) || !Number.isSafeInteger(now) || now < days * 86400000) throw new RangeError('Unsupported window');
@@ -17,5 +18,17 @@ export async function readActivity(db, { days = 7, now = Date.now(), admittedPro
         events: [...new Set(own.map(row => row.event))].sort().map(event => ({ event, n: sum(own.filter(row => row.event === event)) })),
         daily: [...new Set(own.map(row => row.day))].map(day => { const on = own.filter(row => row.day === day);
           return { day, n: sum(on), views: sum(on.filter(row => row.event === 'page.view')) }; }) };
+    }) };
+}
+
+/** The summary plus what the Desk would say: its warnings and critical alerts, and page views per site.
+ *  `views` is null when a site is not measured here, so an unread count never looks like zero visits. */
+export function withDeskReading(summary, portfolio, activity) {
+  return { ...summary,
+    attention: buildSignals(portfolio, portfolio.generatedAt).filter(signal => signal.severity !== 'note')
+      .map(({ project, label, rule, severity, title, detail, next }) => ({ project, label, rule, severity, title, detail, next })),
+    projects: summary.projects.map(project => {
+      const own = activity.projects.find(row => row.id === project.id);
+      return { ...project, views: own?.admitted ? sum(own.daily, day => day.views) : null, lastCounted: own?.daily.at(-1)?.day ?? null };
     }) };
 }
