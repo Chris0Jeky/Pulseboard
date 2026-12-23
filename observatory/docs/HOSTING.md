@@ -160,6 +160,10 @@ the site passes.
 - Changes go to one `pulseboard/sdk-sync` pull request per site. It merges itself (merge commit) after the
   three-minute floor when the diff stays inside the lock's files, the site check passes and every GitHub Actions
   run on its head succeeds (or does not apply). Otherwise it is titled `[needs a person]` and stays open with the reason.
+- The site check answers for one commit, which `prepare` hands on with its report. If the site has moved by the time
+  `publish` clones it, nothing is published and the run says so; the next run checks the new commit. If it moves while
+  its CI runs, the merge stops when the lock, the site's checker or a synced file changed, and on a site without CI
+  whatever changed (#19). A move in the seconds between that look and the merge itself is not caught.
 - A site whose check reads its built output is marked `build: true` in the prepare matrix (Alibi): the job writes
   the synced files, runs `npm ci` and `npm run build` there, and then runs the check.
 - Every site's checker reads the SDK version from its lock (major 3 only) since 2026-09-27 (Alibi #414 and the

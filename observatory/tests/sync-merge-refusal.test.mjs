@@ -34,8 +34,8 @@ for (const [name, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
   });
 }
 
-// Execute the real merge step with inert command fakes. Any git command is the
-// replay boundary; the fake fails immediately instead of touching a repository.
+// Execute the real merge step with inert command fakes. Before the merge attempt git reports an unmoved base; any git
+// command after it is the replay boundary, where the fake fails immediately instead of touching a repository.
 // Node on Windows cannot run the extensionless `gh` fake, so the helper would reach the real gh and GitHub. The
 // workflow itself runs only on Ubuntu.
 const posixOnly = { skip: process.platform === 'win32' && 'the gh fake is a POSIX script' };
@@ -46,11 +46,11 @@ function runMergeStep(t, state, observedHead = HEAD) {
   if (existsSync(helper)) cpSync(helper, join(root, 'pulseboard/observatory/adapters/sync-merge-refusal.mjs'));
   const fake = (name, source) => writeFileSync(join(root, 'bin', name), '#!/bin/sh\n' + source, { mode: 0o755 });
   fake('sleep', 'exit 0\n');
-  fake('git', 'echo reached >> "$REPLAY_TRACE"\nexit 99\n');
+  fake('git', '[ -e "$REPLAY_TRACE.tried" ] || { echo unmoved; exit 0; }\necho reached >> "$REPLAY_TRACE"\nexit 99\n');
   fake('gh', `case "$*" in
     "run list "*) exit 0 ;;
     "pr checks "*) exit 0 ;;
-    "pr merge "*) echo 'head branch is not up to date with the base branch' >&2; exit 1 ;;
+    "pr merge "*) : > "$REPLAY_TRACE.tried"; echo 'head branch is not up to date with the base branch' >&2; exit 1 ;;
     *"--json headRefOid -q .headRefOid") printf '%s' "$EXPECTED_HEAD" ;;
     *"--json mergeStateStatus -q .mergeStateStatus") printf '%s' "$TEST_STATE" ;;
     "pr view "*) printf '%s' "$TEST_METADATA" ;;

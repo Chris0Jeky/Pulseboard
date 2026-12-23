@@ -3,6 +3,7 @@ name: Sync sites
 # Two jobs per site, so the site's own code never runs where the token is, and nothing it produced is trusted there:
 #   prepare - no secrets. Runs sync-hosts.mjs with the site's own observatory/check.mjs and uploads only a report,
 #             of which publish reads two booleans: did the site check pass, and did a refreshed generated checker pass.
+#             It also names the site commit it checked; publish stops when its own fresh clone is at another one (#19).
 #   publish - holds SITES_TOKEN and runs no site code. Rebuilds every byte itself with sync-hosts.mjs --no-run on a
 #             fresh clone (the site's lock is read as data; dot-folders and symlinked paths are refused), confines the
 #             commit to those files, and opens or updates one pulseboard/sdk-sync pull request. A forged boolean can
@@ -67,12 +68,15 @@ jobs:
         shell: bash
         run: |
           mkdir -p out
+          # Read before any site code runs and written after it: the commit this job's answer is about.
+          base="$(git -C site rev-parse HEAD)"
           if [ "${{ matrix.build }}" = "true" ]; then
             # Write the synced files first, build the site from them, then run the check on the build.
             node pulseboard/observatory/adapters/sync-hosts.mjs site --no-run > pass1.json
             (cd site && npm ci --no-audit --no-fund && npm run build)
           fi
           node pulseboard/observatory/adapters/sync-hosts.mjs site > out/report.json
+          printf '%s\n' "$base" > out/base.txt
           echo "### ${{ matrix.repo }}" >> "$GITHUB_STEP_SUMMARY"
           # For a built site the files were written by the first pass, so its list is the one worth reading (#158).
           if [ -f pass1.json ]; then echo "Synced before the build: $(jq -c '.changed' pass1.json)" >> "$GITHUB_STEP_SUMMARY"; fi
@@ -139,7 +143,13 @@ jobs:
         if: steps.token.outputs.ready == 'true'
         shell: bash
         run: |
-          # Only two booleans cross from the prepare job; anything else in its report is ignored.
+          # The check vouches for one commit of the site. If the site moved on since, nothing is published from it.
+          tested="$(head -c 41 out/base.txt)"; fresh="$(git -C site rev-parse HEAD)"
+          [[ "$tested" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::The prepare job named no site commit"; exit 1; }
+          if [ "$tested" != "$fresh" ]; then
+            echo "::warning title=Site moved during the sync::${REPO} was checked at ${tested:0:7} and is now at ${fresh:0:7}; nothing was published. The next sync run checks the new commit."; exit 0
+          fi
+          # Only two booleans cross from the prepare job's report; anything else in it is ignored.
           jq -e '(.hostCheck.ok | type) == "boolean" and (.checkerRefreshed | type) == "boolean"' out/report.json > /dev/null \
             || { echo "::error::The prepare report is malformed"; exit 1; }
           check_ok="$(jq -r '.hostCheck.ok' out/report.json)"
@@ -246,7 +256,23 @@ jobs:
           BASE: ${{ steps.guard.outputs.base }}
           SDK: ${{ steps.report.outputs.sdk }}
         run: |
+          # Did the site's branch leave every installed copy, the lock and the site's checker as they were at commit $1?
+          require_same_sync_files() {
+            installs="$(jq -er '.installs | keys[]' observatory.lock.json)" || { echo "::error title=Unreadable lock::${REPO} observatory.lock.json lists no installs; not merging."; exit 1; }
+            # One path per line, so a file name with spaces stays one path.
+            while IFS= read -r path; do
+              if [ "$(git rev-parse -q --verify "$1:${path}" || true)" != "$(git rev-parse -q --verify "$2:${path}" || true)" ]; then
+                echo "::error title=Base changed a synced file::${REPO} ${BASE} changed ${path} since this sync was built; the next sync run rebuilds on it."; exit 1
+              fi
+            done < <(sort -u ../changed.txt <(printf '%s\n' "$installs") <(printf '%s\n' observatory.lock.json observatory/check.mjs observatory/check.local.mjs))
+          }
+          read_bases() {
+            old_base="$(git rev-parse "${HEAD}~1")"
+            git fetch -q --depth=1 origin "refs/heads/${BASE}"
+            new_base="$(git rev-parse FETCH_HEAD)"
+          }
           wait_for_checks() {
+            no_ci=false
             # Every pushed head ages at least three minutes before merge; it also lets the site's CI start.
             sleep 180
             runs="$(gh run list --repo "$REPO" --commit "$HEAD" --json databaseId -q '.[].databaseId')"
@@ -266,6 +292,7 @@ jobs:
                   # The prepare job's site check ran on the old base; after a replay only the site's own CI can
                   # vouch for the new one, so a site without CI waits for the next sync run instead.
                   if [ "$replayed" = true ]; then echo "::error title=No site CI after replay::${REPO} reports no checks for the replayed head, and the site check ran on the old base; the next sync run rechecks it."; exit 1; fi
+                  no_ci=true
                   echo "::notice title=No site CI::${REPO} reports no checks for this head; the site's own check passed in the prepare job." ;;
                 *) echo "::error title=Site checks failed::${checks}"; exit 1 ;;
               esac
@@ -282,6 +309,13 @@ jobs:
           replayed=false
           for attempt in 1 2 3; do
             wait_for_checks
+            # The site can also move while its CI runs. Its own checker saw only the old base, so a change to the checker or
+            # the synced files stops the merge, and without site CI any move does: nothing has looked at the new base.
+            read_bases
+            if [ "$old_base" != "$new_base" ]; then
+              require_same_sync_files "$old_base" "$new_base"
+              if [ "$no_ci" = true ]; then echo "::error title=Base moved without site CI::${REPO} ${BASE} moved from ${old_base:0:7} to ${new_base:0:7} after the site check, and no CI checked the new one; the next sync run does."; exit 1; fi
+            fi
             if out="$(gh pr merge "$NUMBER" --repo "$REPO" --merge --match-head-commit "$HEAD" --delete-branch 2>&1)"; then
               echo "- ${REPO}: merged #${NUMBER}" >> "$GITHUB_STEP_SUMMARY"; exit 0
             fi
@@ -289,16 +323,8 @@ jobs:
             if ! node ../pulseboard/observatory/adapters/sync-merge-refusal.mjs "$REPO" "$NUMBER" "$HEAD" "$attempt"; then
               echo "::error title=Merge refused::${out}"; exit 1
             fi
-            old_base="$(git rev-parse "${HEAD}~1")"
-            git fetch -q --depth=1 origin "refs/heads/${BASE}"
-            new_base="$(git rev-parse FETCH_HEAD)"
-            installs="$(jq -er '.installs | keys[]' observatory.lock.json)" || { echo "::error title=Unreadable lock::${REPO} observatory.lock.json lists no installs; not replaying."; exit 1; }
-            # One path per line, so a file name with spaces stays one path.
-            while IFS= read -r path; do
-              if [ "$(git rev-parse -q --verify "${old_base}:${path}" || true)" != "$(git rev-parse -q --verify "${new_base}:${path}" || true)" ]; then
-                echo "::error title=Base changed a synced file::${REPO} ${BASE} changed ${path} since this sync was built; the next sync run rebuilds on it."; exit 1
-              fi
-            done < <(sort -u ../changed.txt <(printf '%s\n' "$installs") <(printf '%s\n' observatory.lock.json observatory/check.mjs observatory/check.local.mjs))
+            read_bases
+            require_same_sync_files "$old_base" "$new_base"
             git switch -q -C "$BRANCH" "$new_base"
             git checkout -q "$HEAD" --pathspec-from-file=../changed.txt
             git add -A
