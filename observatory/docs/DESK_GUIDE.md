@@ -94,7 +94,7 @@ default, owner decision 2026-09-27, HUMAN_TODO q-26) the token is also kept in t
 opening the desk later connects by itself; untick it to keep the token in tab memory only. Disconnect and any 401
 remove the saved token. The token never goes into a URL, an export or a file. Refresh occurs every 30 seconds, pauses in hidden tabs, and
 has a ten-second timeout. A failed read preserves a stale last-good snapshot.
-A 401, disconnect or pagehide clears the in-memory token, snapshot, imports and previews; only a 401 or Disconnect
+A 401, Disconnect, Exit sample or pagehide clears the in-memory token, snapshot, imports and previews; only a 401 or Disconnect
 also removes the remembered token.
 A delayed response cannot revive a disconnected session.
 

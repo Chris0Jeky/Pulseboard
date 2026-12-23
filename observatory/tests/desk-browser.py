@@ -51,8 +51,11 @@ async def sample_mode_checks(page, offline):
     await expect(control).to_have_text('Change sample \u2192')
     await expect(leave).to_have_text('Exit sample')
     # Change sample hands over to the picker; the person chooses, nothing reloads by itself.
+    # The marked node would be replaced if the button rendered the sample again.
+    await page.evaluate("document.querySelector('#view').firstElementChild.dataset.kept = 'yes'")
     await page.keyboard.press('Enter')
     await expect(picker).to_be_focused()
+    assert await page.locator('#view > [data-kept=yes]').count() == 1, 'Change sample must not reload the sample'
     await page.keyboard.press('ArrowDown')
     await expect(message).to_contain_text('Sample data: Quiet portfolio.')
     await expect(picker).to_be_focused()
@@ -320,6 +323,7 @@ async def run(args):
             const payload = window.deskTestBad ? {schema:'bad'} : structuredClone(window.deskTestFixture);
             await new Promise((resolve, reject) => {
               const timer = setTimeout(resolve, delay);
+              if (window.deskTestIgnoreAbort) return;
               init.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); }, {once:true});
             });
             return new Response(JSON.stringify(payload), {status:code, headers:{'Content-Type':'application/json'}});
@@ -415,6 +419,27 @@ async def run(args):
         await page.wait_for_timeout(450)
         await expect(page.locator('#mode')).to_have_text('NOT CONNECTED')
         results.append('late responses cannot reconnect a disconnected desk')
+        # A transport that answers although it was aborted: only the desk's own epoch check can drop these.
+        await page.evaluate('window.deskTestIgnoreAbort = true')
+        for status in [200, 401]:
+            await page.evaluate('status => { window.deskTestStatus = status; }', status)
+            await page.locator('#open-connect').click()
+            await page.locator('#token').fill(TOKEN)
+            await page.locator('#connect button[type=submit]').click()
+            await page.locator('#demo').click()
+            await expect(page.locator('#mode')).to_have_text('SYNTHETIC DEMO')
+            if not args.offline:
+                await page.evaluate("token => localStorage.setItem('pulseboard.desk.token', token)", TOKEN)
+            await page.wait_for_timeout(450)
+            await expect(page.locator('#mode')).to_have_text('SYNTHETIC DEMO')
+            await expect(page.locator('#message')).to_contain_text('Sample data: ')
+            if not args.offline:
+                assert await page.evaluate("localStorage.getItem('pulseboard.desk.token')") == TOKEN, 'A late answer must not touch the saved token'
+                await page.evaluate("localStorage.removeItem('pulseboard.desk.token')")
+            await page.locator('#disconnect').click()
+            await expect(page.locator('#mode')).to_have_text('NOT CONNECTED')
+        await page.evaluate('window.deskTestIgnoreAbort = false; window.deskTestStatus = 200')
+        results.append('late answers of a dropped connection cannot replace a sample or remove the saved token')
         if not args.offline:
             stored = await page.evaluate('JSON.stringify({...localStorage})')
             assert TOKEN not in stored and 'PRIVATE_SENTINEL' not in stored
