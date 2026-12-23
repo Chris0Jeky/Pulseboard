@@ -33,7 +33,9 @@ project is absent rather than zero.
 site checks, replayed with the monitor's own rule each time they are asked for. An outage opens at the third failure in a
 row and closes at the second pass in a row; it carries the last good check, first failure, third failure, failed checks and
 first pass. Shorter failures are counted per site, and a stretch of more than 45 minutes without a check is listed as a
-gap, never as passing. Nothing is stored, sent or paged. The Alerts page reads it (#21).
+gap, never as passing; so is the time before a site's first stored check. When such a gap falls inside an outage, `unwatched`
+says how much of it nobody watched. An outage older than the records counts from the first stored check, and one with fewer
+than three failures left in them shows only as failed checks. Nothing is stored, sent or paged. The Alerts page reads it (#21).
 The separate `GET /v1/statistics/<project>?days=7` read (any registered public project since #102; 1, 7, 14, 30 or 90 UTC
 calendar days since collector v4) authenticates with the Desk read token, reads only daily aggregate rows,
 and returns `pulseboard.statistics/4`: event, daily, route and release totals, per-day event

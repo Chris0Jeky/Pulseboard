@@ -330,7 +330,7 @@ function journalPanel() {
     : e('p', { class: 'muted' }, !j ? failed || 'Reading the stored site checks.' : !sites.length ? 'No matching project. Clear the search.' : !checked.length ? 'No site checks are stored yet.'
       : `${state.query ? 'The sites shown did not fail' : 'No site failed'} three checks in a row in the ${j.omitted ? 'newest entries kept here' : 'stored checks'}.`),
   brief.length ? e('p', { class: 'muted' }, `Other failed checks, fewer than three in a row in these records: ${brief.map(s => `${label(s.id)} ${count(s.brief)}`).join(', ')}.`) : null,
-  gaps.length ? e('div', { class: 'muted' }, 'Times when no check ran, so an outage could have been missed:', e('ul', {}, gaps.slice(0, 10).map(g => e('li', {}, `${date(g.from)} to ${g.to === null ? 'now' : date(g.to)}: ${whole(g) ? 'all sites' : g.sites.map(label).filter(Boolean).join(', ')}`)),
+  gaps.length ? e('div', { class: 'muted' }, 'Times when no check ran, so an outage could have been missed:', e('ul', {}, gaps.slice(0, 10).map(g => e('li', {}, `${date(g.from)} ${g.to === null ? 'until this was read' : `to ${date(g.to)}`}: ${whole(g) ? 'all sites' : g.sites.map(label).filter(Boolean).join(', ')}`)),
     gaps.length > 10 ? e('li', {}, `${count(gaps.length - 10)} earlier ones`) : null)) : null,
   j ? e('p', { class: 'tiny muted' }, `Worked out from the site checks kept for 30 days, one every 15 minutes, so each time is only as exact as that. A failed check means the page did not load with its expected content. Noticed is the third failure in a row.${j.omitted ? ` ${count(j.omitted)} older entries are left out.` : ''} Read ${date(j.generatedAt)}${failed ? '. The latest read failed; this is the previous one' : ''}.`) : null), tag('ALL SITES'));
 }
@@ -422,7 +422,7 @@ const siteReads = {
 /** The Overview reads every site over the portfolio window; the site views read one site over their own. */
 const scope = kind => Object.hasOwn(wholeReads, kind) ? { days: state.days, project: null } : { days: state.usageDays, project: state.usageProject };
 const readFor = view => ['overview', 'releases'].includes(view) ? 'activity' : view === 'signals' ? 'incidents' : Object.hasOwn(siteReads, view) ? view : null;
-const outagesNow = () => state.snapshot?.projects.map(p => p.monitor.opened ?? '').join();
+const outagesNow = () => state.snapshot?.projects.map(({ monitor: m }) => (m.opened ? `${m.opened}${m.failures ? '' : ' passed once'}` : '')).join();
 /** The two reads that cover every site are kept between polls; each says when its copy is too old to show. */
 const outdated = {
   activity: () => state.activityFor !== state.days || Date.now() - state.activityAt >= ACTIVITY_MS || activityOutdated(state.activity, state.snapshot),
