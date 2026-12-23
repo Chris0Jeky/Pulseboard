@@ -117,6 +117,8 @@ export function assertActivity(input, days) {
 /** Lifecycle and measurement events say a page ran, not what a visitor did, so they never count as a site's main action. */
 const NOT_ACTIONS = ['page.view', 'app.ready', 'app.error', 'duration.ms'];
 export const activityDays = ({ window }) => Array.from({ length: window.days }, (_, i) => new Date(Date.parse(window.startDay) + i * 86400000).toISOString().slice(0, 10));
+/** True once the snapshot has moved into a later UTC day than the counts: "today" would show yesterday's numbers. */
+export const activityOutdated = (activity, snapshot) => Boolean(activity && snapshot) && activity.window.endDay < new Date(snapshot.generatedAt).toISOString().slice(0, 10);
 /** One site's Overview figures. Null when the reading has no such site, or the collector takes no counts from it: unknown, never zero. */
 export function activityReading(activity, id) {
   const p = activity?.projects.find(x => x.id === id);
