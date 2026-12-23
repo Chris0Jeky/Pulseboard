@@ -39,6 +39,56 @@ def fixture():
     return json.loads(subprocess.check_output(['node', '--input-type=module', '-e', code], cwd=ROOT, text=True))
 
 
+async def sample_mode_checks(page, offline):
+    """Keyboard entry, change and exit of a sample. Starts and ends on the first-run state."""
+    control, leave, picker = page.locator('#demo'), page.locator('#disconnect'), page.locator('#scenario')
+    mode, message = page.locator('#mode'), page.locator('#message')
+    # The empty state's button disappears on entry, so focus has to land on a control that stays.
+    await page.locator('#view').get_by_role('button', name='Try sample data').press('Enter')
+    await expect(mode).to_have_text('SYNTHETIC DEMO')
+    await expect(message).to_contain_text('Sample data: Release wobble.')
+    await expect(control).to_be_focused()
+    await expect(control).to_have_text('Change sample \u2192')
+    await expect(leave).to_have_text('Exit sample')
+    # Change sample hands over to the picker; the person chooses, nothing reloads by itself.
+    await page.keyboard.press('Enter')
+    await expect(picker).to_be_focused()
+    await page.keyboard.press('ArrowDown')
+    await expect(message).to_contain_text('Sample data: Quiet portfolio.')
+    await expect(picker).to_be_focused()
+    # A mouse click must show where it went too.
+    await control.click()
+    await expect(picker).to_be_focused()
+    await expect(picker).to_have_css('outline-style', 'solid')
+    await page.keyboard.press('Control+k')
+    await page.locator('#palette').get_by_role('button', name='Change sample', exact=True).press('Enter')
+    await expect(picker).to_be_focused()
+    await expect(message).to_contain_text('Sample data: Quiet portfolio.')
+
+    await leave.press('Enter')
+    await expect(mode).to_have_text('NOT CONNECTED')
+    await expect(control).to_be_focused()
+    await expect(message).to_contain_text('Sample closed. No data is loaded.')
+    await expect(control).to_have_text('Try sample data \u2192')
+    await expect(leave).to_be_hidden()
+    await expect(page.locator('#demo-controls')).to_be_hidden()
+    # The palette returns focus to where it was opened from; entering a sample has to move it on.
+    await page.locator('#page-title').focus()
+    await page.keyboard.press('Control+k')
+    await page.locator('#palette').get_by_role('button', name='Try sample data', exact=True).press('Enter')
+    await expect(control).to_be_focused()
+    await leave.press('Enter')
+    await expect(mode).to_have_text('NOT CONNECTED')
+    if not offline:
+        # Exit sample is not Disconnect: a remembered token was not in use, so it stays on the browser.
+        await page.evaluate("token => localStorage.setItem('pulseboard.desk.token', token)", TOKEN)
+        await control.press('Enter')
+        await leave.press('Enter')
+        await expect(message).to_contain_text('Your saved read token is still on this browser.')
+        assert await page.evaluate("localStorage.getItem('pulseboard.desk.token')") == TOKEN
+        await page.evaluate("localStorage.removeItem('pulseboard.desk.token')")
+
+
 async def run(args):
     results = []
     async with async_playwright() as playwright:
@@ -62,6 +112,9 @@ async def run(args):
         await expect(page.locator('#view').get_by_role('button', name='Connect live data')).to_be_visible()
         assert not any('/v1/' in url for url in requests), 'Opening the desk must not read private data'
         results.append('empty onramp makes no API request')
+        await sample_mode_checks(page, args.offline)
+        assert not any('/v1/' in url for url in requests), 'Entering and leaving a sample must not read the collector'
+        results.append('keyboard entry, change and exit of a sample: labels, status message and focus')
         if not args.offline:
             # This one connection uses the real HTTP server and SQLite, before fault injection below.
             await page.locator('#open-connect').click()
@@ -276,6 +329,8 @@ async def run(args):
         await page.locator('#token').fill(TOKEN)
         await page.locator('#connect button[type=submit]').click()
         await expect(page.locator('#mode')).to_have_text('CONNECTED')
+        await expect(page.locator('#disconnect')).to_have_text('Disconnect')
+        await expect(page.locator('#demo')).to_have_text('Try sample data \u2192')
         assert await page.locator('#token').input_value() == ''
         await page.locator('[data-view=overview]').click()
         await expect(page.locator('#page-title')).to_have_text('Overview')

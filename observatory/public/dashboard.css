@@ -94,6 +94,8 @@ nav kbd{margin-left:auto;font:12px var(--mono);color:var(--dim)}
 .badge.stale{color:var(--bad);border-color:#74443d;background:var(--bad-soft)}
 .scenario-bar{display:flex;align-items:center;gap:12px;padding:12px 16px;margin-top:10px;flex-wrap:wrap;border:1px dashed #6b5230;border-radius:var(--radius);background:#1d1a14}
 .scenario-bar select{min-height:34px;padding:4px 10px}
+/* "Change sample" moves focus here; show it even after a mouse click, which :focus-visible would not. */
+.scenario-bar select:focus{outline:2px solid var(--accent);outline-offset:3px}
 .scenario-bar .mini-label{color:var(--warn)}
 .replay-label,.scenario-bar output{font-size:14px;color:var(--muted)}
 .scenario-bar output{min-width:64px;font-weight:600;color:var(--ink)}

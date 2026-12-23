@@ -34,6 +34,10 @@ export function monitorDisplay(project, now, refreshFailed = false) {
 }
 /** `other` is a combined bucket, never one version or a valid comparison cohort. */
 export const releaseLabel = release => release === 'other' ? 'other (smaller versions combined)' : release;
+/** Labels for the source bar and the command palette. A sample is not a connection, so it is never "disconnected". */
+export const sourceControls = mode => mode === 'demo'
+  ? { sample: 'Change sample', leave: 'Exit sample' }
+  : { sample: 'Try sample data', leave: 'Disconnect' };
 /** Absence is not zero when low-volume release detail has been folded away. */
 export function unattributedEvents(releases) {
   const exact = releases.find(row => row.release === 'unattributed');
