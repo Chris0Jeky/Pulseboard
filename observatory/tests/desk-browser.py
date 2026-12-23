@@ -431,6 +431,7 @@ async def run(args):
             if not args.offline:
                 await page.evaluate("token => localStorage.setItem('pulseboard.desk.token', token)", TOKEN)
             await page.wait_for_timeout(450)
+            await page.locator('[data-view=overview]').click()  # draw again: a dropped answer must not be waiting in memory either
             await expect(page.locator('#mode')).to_have_text('SYNTHETIC DEMO')
             await expect(page.locator('#message')).to_contain_text('Sample data: ')
             if not args.offline:
