@@ -3,7 +3,7 @@
 ## A five-minute tour
 
 Run `npm start` from `observatory/` on Node 22.16+. Nothing needs installing for the
-Desk runtime. Open the printed local address and choose **Try a scenario**.
+Desk runtime. Open the printed local address and choose **Try sample data**.
 
 Start with **Release wobble**. Open Alibi, inspect its route receipts and separate
 release cohorts, then open the Release lab. The failure fraction changed; the UI
@@ -60,7 +60,7 @@ event names it reads, `compute` is a pure function over raw events (test it with
 (`e`, `table`, `panel`, `count`, `percent`), which write text, never markup.
 Register it in `public/products/index.mjs`, list the file in `src/assets.mjs`, add
 it to the module list in `tests/desk-browser.py`, and keep the asset budget test green.
-Demo mode (`?demo=release` or **Try a scenario**) fills both views and the Alibi
+Demo mode (`?demo=release` or **Try sample data**) fills both views and the Alibi
 panel with seeded synthetic data that never leaves the tab.
 
 The **Voices** view (`7`) reads `pulseboard.voices/1` ([VOICES.md](VOICES.md)) for the chosen site and window:
@@ -88,15 +88,20 @@ its evidence against current state and propose work before applying anything.
 inputs and dialogs. `/` focuses search. Escape closes the active native dialog.
 The density button switches between comfortable and compact spacing.
 
-**Connect data** reads the same origin's API. No arbitrary URL or proxy field is
+**Connect live data** reads the same origin's API. No arbitrary URL or proxy field is
 accepted. The password input is cleared when connection starts. With **Remember on this browser** ticked (the
 default, owner decision 2026-09-27, HUMAN_TODO q-26) the token is also kept in this browser's local storage, so
 opening the desk later connects by itself; untick it to keep the token in tab memory only. Disconnect and any 401
 remove the saved token. The token never goes into a URL, an export or a file. Refresh occurs every 30 seconds, pauses in hidden tabs, and
 has a ten-second timeout. A failed read preserves a stale last-good snapshot.
-A 401, disconnect or pagehide clears the in-memory token, snapshot, imports and previews; only a 401 or Disconnect
+A 401, Disconnect, Exit sample or pagehide clears the in-memory token, snapshot, imports and previews; only a 401 or Disconnect
 also removes the remembered token.
 A delayed response cannot revive a disconnected session.
+
+While a sample is open, the source bar offers **Change sample** and **Exit sample** in place of **Try sample
+data** and **Disconnect**. **Change sample** (also in the command palette) moves focus to the scenario picker;
+nothing changes until you pick. **Exit sample** returns to the first-run state and focuses **Try sample data**.
+It is not a disconnect, so a remembered read token stays on the browser and the status line says so.
 
 Local startup does not run external probes. Hosted cron deployment and collection
 activation require the existing rollout checklist. Browser events are still

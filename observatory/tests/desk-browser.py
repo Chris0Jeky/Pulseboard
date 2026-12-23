@@ -39,6 +39,59 @@ def fixture():
     return json.loads(subprocess.check_output(['node', '--input-type=module', '-e', code], cwd=ROOT, text=True))
 
 
+async def sample_mode_checks(page, offline):
+    """Keyboard entry, change and exit of a sample. Starts and ends on the first-run state."""
+    control, leave, picker = page.locator('#demo'), page.locator('#disconnect'), page.locator('#scenario')
+    mode, message = page.locator('#mode'), page.locator('#message')
+    # The empty state's button disappears on entry, so focus has to land on a control that stays.
+    await page.locator('#view').get_by_role('button', name='Try sample data').press('Enter')
+    await expect(mode).to_have_text('SYNTHETIC DEMO')
+    await expect(message).to_contain_text('Sample data: Release wobble.')
+    await expect(control).to_be_focused()
+    await expect(control).to_have_text('Change sample \u2192')
+    await expect(leave).to_have_text('Exit sample')
+    # Change sample hands over to the picker; the person chooses, nothing reloads by itself.
+    # The marked node would be replaced if the button rendered the sample again.
+    await page.evaluate("document.querySelector('#view').firstElementChild.dataset.kept = 'yes'")
+    await page.keyboard.press('Enter')
+    await expect(picker).to_be_focused()
+    assert await page.locator('#view > [data-kept=yes]').count() == 1, 'Change sample must not reload the sample'
+    await page.keyboard.press('ArrowDown')
+    await expect(message).to_contain_text('Sample data: Quiet portfolio.')
+    await expect(picker).to_be_focused()
+    # A mouse click must show where it went too.
+    await control.click()
+    await expect(picker).to_be_focused()
+    await expect(picker).to_have_css('outline-style', 'solid')
+    await page.keyboard.press('Control+k')
+    await page.locator('#palette').get_by_role('button', name='Change sample', exact=True).press('Enter')
+    await expect(picker).to_be_focused()
+    await expect(message).to_contain_text('Sample data: Quiet portfolio.')
+
+    await leave.press('Enter')
+    await expect(mode).to_have_text('NOT CONNECTED')
+    await expect(control).to_be_focused()
+    await expect(message).to_contain_text('Sample closed. No data is loaded.')
+    await expect(control).to_have_text('Try sample data \u2192')
+    await expect(leave).to_be_hidden()
+    await expect(page.locator('#demo-controls')).to_be_hidden()
+    # The palette returns focus to where it was opened from; entering a sample has to move it on.
+    await page.locator('#page-title').focus()
+    await page.keyboard.press('Control+k')
+    await page.locator('#palette').get_by_role('button', name='Try sample data', exact=True).press('Enter')
+    await expect(control).to_be_focused()
+    await leave.press('Enter')
+    await expect(mode).to_have_text('NOT CONNECTED')
+    if not offline:
+        # Exit sample is not Disconnect: a remembered token was not in use, so it stays on the browser.
+        await page.evaluate("token => localStorage.setItem('pulseboard.desk.token', token)", TOKEN)
+        await control.press('Enter')
+        await leave.press('Enter')
+        await expect(message).to_contain_text('Your saved read token is still on this browser.')
+        assert await page.evaluate("localStorage.getItem('pulseboard.desk.token')") == TOKEN
+        await page.evaluate("localStorage.removeItem('pulseboard.desk.token')")
+
+
 async def run(args):
     results = []
     async with async_playwright() as playwright:
@@ -62,6 +115,9 @@ async def run(args):
         await expect(page.locator('#view').get_by_role('button', name='Connect live data')).to_be_visible()
         assert not any('/v1/' in url for url in requests), 'Opening the desk must not read private data'
         results.append('empty onramp makes no API request')
+        await sample_mode_checks(page, args.offline)
+        assert not any('/v1/' in url for url in requests), 'Entering and leaving a sample must not read the collector'
+        results.append('keyboard entry, change and exit of a sample: labels, status message and focus')
         if not args.offline:
             # This one connection uses the real HTTP server and SQLite, before fault injection below.
             await page.locator('#open-connect').click()
@@ -267,6 +323,7 @@ async def run(args):
             const payload = window.deskTestBad ? {schema:'bad'} : structuredClone(window.deskTestFixture);
             await new Promise((resolve, reject) => {
               const timer = setTimeout(resolve, delay);
+              if (window.deskTestIgnoreAbort) return;
               init.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); }, {once:true});
             });
             return new Response(JSON.stringify(payload), {status:code, headers:{'Content-Type':'application/json'}});
@@ -276,6 +333,8 @@ async def run(args):
         await page.locator('#token').fill(TOKEN)
         await page.locator('#connect button[type=submit]').click()
         await expect(page.locator('#mode')).to_have_text('CONNECTED')
+        await expect(page.locator('#disconnect')).to_have_text('Disconnect')
+        await expect(page.locator('#demo')).to_have_text('Try sample data \u2192')
         assert await page.locator('#token').input_value() == ''
         await page.locator('[data-view=overview]').click()
         await expect(page.locator('#page-title')).to_have_text('Overview')
@@ -360,6 +419,31 @@ async def run(args):
         await page.wait_for_timeout(450)
         await expect(page.locator('#mode')).to_have_text('NOT CONNECTED')
         results.append('late responses cannot reconnect a disconnected desk')
+        # A transport that answers although it was aborted: only the desk's own epoch check can drop these.
+        await page.evaluate('window.deskTestIgnoreAbort = true')
+        for status in [200, 401]:
+            await page.evaluate('status => { window.deskTestStatus = status; }', status)
+            await page.locator('#open-connect').click()
+            await page.locator('#token').fill(TOKEN)
+            await page.locator('#connect button[type=submit]').click()
+            await page.locator('#demo').click()
+            await expect(page.locator('#mode')).to_have_text('SYNTHETIC DEMO')
+            if not args.offline:
+                await page.evaluate("token => localStorage.setItem('pulseboard.desk.token', token)", TOKEN)
+            await page.wait_for_timeout(450)
+            # Another view and back draws again: a dropped answer must not be waiting in memory either.
+            for view, title in [('signals', 'Alerts'), ('overview', 'Overview')]:
+                await page.locator(f'[data-view={view}]').click()
+                await expect(page.locator('#page-title')).to_have_text(title)
+            await expect(page.locator('#mode')).to_have_text('SYNTHETIC DEMO')
+            await expect(page.locator('#message')).to_contain_text('Sample data: ')
+            if not args.offline:
+                assert await page.evaluate("localStorage.getItem('pulseboard.desk.token')") == TOKEN, 'A late answer must not touch the saved token'
+                await page.evaluate("localStorage.removeItem('pulseboard.desk.token')")
+            await page.locator('#disconnect').click()
+            await expect(page.locator('#mode')).to_have_text('NOT CONNECTED')
+        await page.evaluate('window.deskTestIgnoreAbort = false; window.deskTestStatus = 200')
+        results.append('late answers of a dropped connection cannot replace a sample or remove the saved token')
         if not args.offline:
             stored = await page.evaluate('JSON.stringify({...localStorage})')
             assert TOKEN not in stored and 'PRIVATE_SENTINEL' not in stored

@@ -1,4 +1,4 @@
-import { DAY, sum, count, percent, fraction, monitorState, monitorDisplay, buildSignals, compareReleases, reviewState, makeBrief, makeHandoff, releaseLabel } from './desk-model.mjs';
+import { DAY, sum, count, percent, fraction, monitorState, monitorDisplay, buildSignals, compareReleases, reviewState, makeBrief, makeHandoff, releaseLabel, sourceControls } from './desk-model.mjs';
 import { makeIdentifiedHandoff } from './desk-handoff-export.mjs';
 import { makeDemo, makeGithubDemo, makeProductDemo, makeProductEventsDemo, SCENARIOS } from './desk-demo.mjs';
 import { BRIDGE_MAX_BYTES, parseBridge, makePublicPulse, readLimitedJson, assertPortfolio } from './desk-bridge.mjs';
@@ -16,7 +16,7 @@ const REFRESH_MS = 30_000;
 const state = { snapshot: null, token: '', days: 7, scenario: 'release', phase: 1, query: '', sort: 'attention',
   view: 'overview', reviewed: false, reviews: {}, releaseProject: '', baseline: '', candidate: '',
   stale: false, busy: false, epoch: 0, controller: null, timer: null, export: null, error: '', imported: {}, pendingImport: null, publicSelection: [], github: {}, pin: null, usage: null, product: null, voices: null, errors: { usage: '', product: '', voices: '' }, reads: { usage: null, product: null, voices: null }, usageProject: 'alibi', usageDays: 7,
-  explorer: null, explorerName: '', plugin: null, guideClosed: {}, voiceKind: 'all', content: null };
+  explorer: null, explorerName: '', plugin: null, guideClosed: {}, voiceKind: 'all', content: null, notice: '' };
 const views = {
   overview: ['Overview', 'Every site at a glance: which are up, how busy they are, and what needs you.'],
   signals: ['Alerts', 'Things the rules noticed. Open one to see why, then mark it reviewed or snooze it.'],
@@ -186,7 +186,7 @@ function chart(projects, mini = false) {
     const max = Math.max(1, ...totals), points = totals.map((n, i) => `${i * 88 / Math.max(1, days.length - 1)},${22 - n / max * 19}`).join(' ');
     return svg('svg', { viewBox: '0 0 90 25', class: 'spark', role: 'img', 'aria-label': `Admitted events by UTC day: ${totals.join(', ')}` }, svg('polyline', { points, class: 'spark-line' }));
   }
-  const width = 680, left = 38, right = 8, plot = width - left - right, max = Math.max(1, ...totals);
+  const max = Math.max(1, ...totals), width = 680, left = Math.max(38, 12 + 7 * count(max).length), right = 8, plot = width - left - right;
   const image = svg('svg', { viewBox: `0 0 ${width} 190`, class: 'chart', role: 'img', 'aria-label': `Admitted event counts by UTC day. ${sum(totals)} events. The first and last calendar days can be partial.` });
   for (const ratio of [0, 0.5, 1]) {
     const y = 148 - ratio * 126;
@@ -759,8 +759,10 @@ function render() {
   // The portfolio window does not drive the site views, which carry their own.
   $('#window').closest('label').hidden = Object.hasOwn(siteReads, state.view);
   $('#disconnect').hidden = !state.snapshot && !state.token && !Object.keys(state.imported).length; $('#demo-controls').hidden = state.snapshot?.mode !== 'demo';
+  const source = sourceControls(state.snapshot?.mode);
+  $('#demo').textContent = `${source.sample} →`; $('#disconnect').textContent = source.leave; sampleCommand.textContent = source.sample;
   const mode = $('#mode'); mode.className = 'badge';
-  if (!state.snapshot) { mode.textContent = state.busy ? 'CONNECTING' : 'NOT CONNECTED'; $('#message').textContent = state.busy ? 'Reading your live data…' : state.error || 'No data loaded yet. Connect your live data, or try sample data first.'; }
+  if (!state.snapshot) { mode.textContent = state.busy ? 'CONNECTING' : 'NOT CONNECTED'; $('#message').textContent = state.busy ? 'Reading your live data…' : state.error || state.notice || 'No data loaded yet. Connect your live data, or try sample data first.'; }
   else if (state.snapshot.mode === 'demo') { mode.textContent = 'SYNTHETIC DEMO'; mode.classList.add('demo'); $('#message').textContent = `Sample data: ${SCENARIOS[state.scenario]}. Every number is invented, not from your sites.`; }
   else { mode.textContent = state.stale ? 'STALE SNAPSHOT' : 'CONNECTED'; mode.classList.add(state.stale ? 'stale' : 'live'); $('#message').textContent = state.stale ? 'The last refresh failed. You are seeing the previous reading; current status is unknown.' : `Live data · collection ${state.snapshot.collectionEnabled ? 'enabled' : 'disabled'} · ${document.hidden ? 'updates paused while this tab is hidden' : `updates every ${REFRESH_MS / 1000} s`}.`; }
   $('#stamp').textContent = state.snapshot ? `Read ${date(state.snapshot.generatedAt)} · ${state.snapshot.window.days}-day window` : 'No data loaded';
@@ -773,7 +775,7 @@ function render() {
       e('li', {}, e('strong', {}, 'Connect'), 'Paste your read token to load live numbers, or try sample data first.'),
       e('li', {}, e('strong', {}, 'Scan the overview'), 'See which sites are online, how busy they are, and which alerts are open.'),
       e('li', {}, e('strong', {}, 'Dig into a site'), 'Usage shows who visits and from where; Product shows what they do inside.')),
-    e('div', { class: 'onramp-actions' }, button('Connect live data', () => showDialog('#connect-dialog'), 'primary'), button('Try sample data', () => beginDemo())))));
+    e('div', { class: 'onramp-actions' }, button('Connect live data', () => showDialog('#connect-dialog'), 'primary'), button('Try sample data', () => enterSample())))));
   else {
     const content = state.view === 'overview' ? overview() : state.view === 'signals' ? inbox() : state.view === 'usage' ? usageView() : state.view === 'product' ? productView() : state.view === 'voices' ? voicesView() : releaseLab();
     const list = Array.isArray(content) ? content : [content];
@@ -784,8 +786,18 @@ function render() {
 }
 function navigate(view) { if (!Object.hasOwn(views, view)) return; if (location.hash === '#' + view) { state.view = view; render(); } else location.hash = view; }
 function cancelRead() { state.epoch++; clearTimeout(state.timer); state.controller?.abort(); state.controller = null; state.busy = false; }
-function disconnect() { cancelRead(); state.token = ''; state.snapshot = null; state.stale = false; state.error = ''; state.imported = {}; state.pendingImport = null; state.export = null; state.publicSelection = []; state.github = {}; state.pin = null; state.usage = null; state.product = null; state.voices = null; state.errors = { usage: '', product: '', voices: '' }; state.reads = { usage: null, product: null, voices: null }; state.explorer = null; state.plugin = null; state.voiceKind = 'all'; state.content = null; state.drawerSnapshot = null; state.drawerStale = false; $('#suspected').value = ''; $('#alternative-check').value = ''; $('#notebook-summary').textContent = ''; $('#import-preview').textContent = ''; $('#export-confirm').checked = false; $('#token').value = ''; $('#export-preview').textContent = ''; $('#detail').replaceChildren(); for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); render(); }
+function disconnect() { cancelRead(); state.token = ''; state.snapshot = null; state.stale = false; state.error = ''; state.imported = {}; state.pendingImport = null; state.export = null; state.publicSelection = []; state.github = {}; state.pin = null; state.usage = null; state.product = null; state.voices = null; state.errors = { usage: '', product: '', voices: '' }; state.reads = { usage: null, product: null, voices: null }; state.explorer = null; state.plugin = null; state.voiceKind = 'all'; state.content = null; state.drawerSnapshot = null; state.drawerStale = false; state.notice = ''; $('#suspected').value = ''; $('#alternative-check').value = ''; $('#notebook-summary').textContent = ''; $('#import-preview').textContent = ''; $('#export-confirm').checked = false; $('#token').value = ''; $('#export-preview').textContent = ''; $('#detail').replaceChildren(); for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); render(); }
 function beginDemo() { disconnect(); state.snapshot = makeDemo(state.scenario, { days: state.days, phase: state.phase }); resetSiteReads(); }
+/** Entering on request lands on the source control: the empty state's button and the palette are gone by then. */
+function enterSample() { beginDemo(); $('#demo').focus(); }
+/** In a sample the same control hands over to the scenario picker, so nothing reloads until the person picks. */
+function chooseSample() { if (state.snapshot?.mode === 'demo') $('#scenario').focus(); else enterSample(); }
+/** Leaving a sample is not a disconnect: a remembered token was not in use, so it stays. */
+function exitSample() {
+  disconnect();
+  state.notice = `Sample closed. No data is loaded. Connect your live data, or try sample data again.${rememberedToken() ? ' Your saved read token is still on this browser.' : ''}`;
+  render(); $('#demo').focus();
+}
 async function refresh() {
   if (!state.token) { if (state.snapshot?.mode === 'demo') { state.snapshot = makeDemo(state.scenario, { days: state.days, phase: state.phase }); render(); } return; }
   if (state.busy || document.hidden) return;
@@ -821,7 +833,7 @@ $('#connect').addEventListener('submit', event => {
   if (remember) { try { localStorage.setItem(TOKEN_KEY, token); } catch { notify('This browser blocks storage, so the token is kept for this tab only.'); } } else forgetToken();
   connectWith(token);
 });
-$('#disconnect').addEventListener('click', () => { const saved = Boolean(rememberedToken()); forgetToken(); disconnect(); if (saved) notify('Disconnected. The saved token was removed from this browser.'); }); $('#demo').addEventListener('click', beginDemo); $('#refresh').addEventListener('click', refresh);
+$('#disconnect').addEventListener('click', () => { if (state.snapshot?.mode === 'demo') { exitSample(); return; } const saved = Boolean(rememberedToken()); forgetToken(); disconnect(); if (saved) notify('Disconnected. The saved token was removed from this browser.'); }); $('#demo').addEventListener('click', chooseSample); $('#refresh').addEventListener('click', refresh);
 $('#brief').addEventListener('click', fieldNote); $('#density').addEventListener('click', density); $('#guides').addEventListener('click', toggleGuides);
 $('#search').addEventListener('input', event => { state.query = event.target.value.toLowerCase().trim(); render(); });
 $('#scenario').addEventListener('change', event => { state.scenario = event.target.value; beginDemo(); });
@@ -846,8 +858,9 @@ $('#download-export').addEventListener('click', () => {
   const link = e('a', { href: url, download: name }); document.body.append(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000); $('#export-dialog').close(); notify('Reviewed file downloaded. Nothing was uploaded.');
 });
+const sampleCommand = button('Try sample data', () => { $('#palette').close(); chooseSample(); });
 $('#command-list').replaceChildren(...Object.entries(views).map(([view, [title]]) => button(title, () => { $('#palette').close(); navigate(view); })),
-  button('Try sample data', () => { $('#palette').close(); beginDemo(); }), button('Export a summary', () => { $('#palette').close(); fieldNote(); }), button('Toggle density', () => { $('#palette').close(); density(); }), button('Show or hide page guides', () => { $('#palette').close(); toggleGuides(); }));
+  sampleCommand, button('Export a summary', () => { $('#palette').close(); fieldNote(); }), button('Toggle density', () => { $('#palette').close(); density(); }), button('Show or hide page guides', () => { $('#palette').close(); toggleGuides(); }));
 $('#commands').addEventListener('click', () => showDialog('#palette'));
 window.addEventListener('hashchange', () => { state.view = Object.hasOwn(views, location.hash.slice(1)) ? location.hash.slice(1) : 'overview'; if (Object.hasOwn(siteReads, state.view)) readSite(state.view); render(); $('#page-title').focus({ preventScroll: true }); });
 document.addEventListener('keydown', event => {

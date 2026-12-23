@@ -185,3 +185,8 @@ test('a future-dated probe row is published as stale, not as current health', as
   await write(Date.now());
   assert.equal((await monitor()).state, 'up');
 });
+test('a sample is changed or exited, never disconnected; a connection keeps its own words', async () => {
+  const { sourceControls } = await import('../public/desk-model.mjs');
+  assert.deepEqual(sourceControls?.('demo'), { sample: 'Change sample', leave: 'Exit sample' });
+  for (const mode of ['live', undefined]) assert.deepEqual(sourceControls(mode), { sample: 'Try sample data', leave: 'Disconnect' });
+});
