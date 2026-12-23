@@ -61,6 +61,8 @@ async def websocket_dashboard(
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
         feed_ids: set[UUID] = collect_feed_ids(dashboard.panels)
+        # End the read so an idle dashboard does not keep a pooled connection.
+        session.rollback()
         await hub.register_connection(dashboard_id, websocket, feed_ids)
 
         logger.info(
@@ -87,10 +89,10 @@ async def websocket_dashboard(
                             if current is None:
                                 await hub.disconnect_dashboard(dashboard_id)
                                 return
+                            current_feed_ids = collect_feed_ids(current.panels)
+                            session.rollback()
                             await hub.refresh_dashboard_feeds(
-                                dashboard_id,
-                                websocket,
-                                collect_feed_ids(current.panels),
+                                dashboard_id, websocket, current_feed_ids
                             )
                         except Exception:
                             logger.exception(
