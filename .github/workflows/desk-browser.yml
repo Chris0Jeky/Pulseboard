@@ -32,14 +32,13 @@ jobs:
           .browser-venv/bin/playwright install --with-deps chromium
       - name: Exercise the real local server and deterministic failure scenarios
         working-directory: observatory
+        shell: bash
         run: |
+          set -euo pipefail
           node src/local.mjs > "$RUNNER_TEMP/pulseboard-desk.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8788/readyz > /dev/null; then break; fi
-            sleep 1
-          done
+          node tests/wait-desk-ready.mjs http://127.0.0.1:8788 "$server"
           ../.browser-venv/bin/python tests/desk-browser.py --origin http://127.0.0.1:8788
           ../.browser-venv/bin/python tests/desk-interaction-browser.py --origin http://127.0.0.1:8788
           ../.browser-venv/bin/python tests/release-fold-browser.py --origin http://127.0.0.1:8788

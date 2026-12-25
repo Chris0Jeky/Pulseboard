@@ -437,6 +437,10 @@ test('error text is cut by UTF-16 length without splitting a surrogate pair', ()
 });
 
 test('the raw events read is newest first, filtered, limited and authenticated', async t => {
+  // The HTTP handler uses Date.now(), unlike the direct reader calls below.
+  // Keep both on the same fixture day rather than letting this proof expire.
+  let requestNow = NOW;
+  t.mock.method(Date, 'now', () => requestNow);
   const DB = database(t);
   await seed(DB, Array.from({ length: 12 }, (_, i) => ({ name: i % 2 ? 'js.error' : 'page.view', seq: i + 1, received: NOW - i * 1000, props: { i } })));
   const all = await readProductEvents(DB, { project: 'alibi', days: 1, now: NOW });
@@ -450,6 +454,11 @@ test('the raw events read is newest first, filtered, limited and authenticated',
   const e = { ...env(DB) };
   const status = async path => (await handle(read(path), e)).status;
   assert.equal(await status('/v1/product/alibi/events?days=1&limit=5000'), 200);
+  const oneDay = async () => (await (await handle(read('/v1/product/alibi/events?days=1'), e)).json()).events.length;
+  assert.equal(await oneDay(), 12);
+  requestNow = NOW + DAY;
+  assert.equal(await oneDay(), 0, 'same fixture falls outside the following UTC day');
+  requestNow = NOW;
   assert.equal((await (await handle(read('/v1/product/alibi/events?name=js.error&limit=2&days=90'), e)).json()).events.length, 2);
   for (const path of ['/v1/product/alibi/events?limit=0', '/v1/product/alibi/events?limit=5001', '/v1/product/alibi/events?limit=05',
     '/v1/product/alibi/events?limit=1&limit=2', '/v1/product/alibi/events?name=Bad', '/v1/product/alibi/events?name=a&name=b',
