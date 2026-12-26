@@ -168,7 +168,11 @@ python tests/desk-browser.py --offline
 That mode inlines the same modules and styles. It checks rendering and interaction
 but explicitly skips real serving, CSP and the initial real API connection.
 `--chromium /path/to/chromium` selects an existing browser when needed. The GitHub
-Desk browser workflow uses the real HTTP mode with collection disabled.
+Desk browser workflow uses the real HTTP mode with collection disabled. Before running
+any browser script, its startup gate requires a live local server and an HTTP readiness
+response that explicitly confirms collection is disabled. Requests are individually bounded
+and startup fails after 30 seconds rather than proceeding with an unready server. The
+readiness tests use loopback fixtures only.
 
 ## Known limits
 
