@@ -74,8 +74,13 @@ export function assertStatistics(input, days, project = 'alibi') {
   });
   const total = rows => rows.reduce((n, r) => n + r.n, 0);
   requireValue([input.events, input.routes, input.releases, input.daily, input.eventDaily].every(xs => total(xs) === input.total), 'Statistics totals disagree');
-  requireValue(input.daily.every(d => total(input.eventDaily.filter(r => r.day === d.day)) === d.n), 'Daily statistics disagree');
-  requireValue(input.events.every(e => total(input.eventDaily.filter(r => r.event === e.event)) === e.n), 'Event statistics disagree');
+  const perDay = new Map(), perEvent = new Map();
+  for (const { day, event, n } of input.eventDaily) {
+    perDay.set(day, (perDay.get(day) ?? 0) + n);
+    perEvent.set(event, (perEvent.get(event) ?? 0) + n);
+  }
+  requireValue(input.daily.every(d => (perDay.get(d.day) ?? 0) === d.n), 'Daily statistics disagree');
+  requireValue(input.events.every(e => (perEvent.get(e.event) ?? 0) === e.n), 'Event statistics disagree');
   exactKeys(input.dimensions, input.schema === STATISTICS_SCHEMA ? USAGE_DIMENSIONS : LEGACY_DIMENSIONS);
   for (const [name, list] of Object.entries(input.dimensions)) {
     rows(list, ROW_LIMITS[name] ?? 16, ['value'], r => requireValue(typeof r.value === 'string' && dimensionValue(name, r.value), 'Invalid dimension value'));
@@ -164,14 +169,24 @@ export function usageReading(stats) {
   const views = n(stats, 'page.view'), errors = n(stats, 'app.error'), hints = n(stats, 'hint.requested');
   const days = [];
   for (let t = Date.parse(stats.window.startDay); t <= Date.parse(stats.window.endDay); t += 86400000) days.push(new Date(t).toISOString().slice(0, 10));
-  const series = event => days.map(d => stats.eventDaily.filter(r => r.day === d && (!event || r.event === event)).reduce((s, r) => s + r.n, 0));
+  const slots = new Map(days.map((day, slot) => [day, slot]));
+  const empty = () => Array(days.length).fill(0);
+  const series = { all: empty(), views: empty(), started: empty(), completed: empty() };
+  for (const { day, event, n } of stats.eventDaily) {
+    const slot = slots.get(day);
+    if (slot === undefined) continue;
+    series.all[slot] += n;
+    if (event === 'page.view') series.views[slot] += n;
+    else if (event === s) series.started[slot] += n;
+    else if (event === c) series.completed[slot] += n;
+  }
   const busiest = stats.daily.reduce((best, r) => r.n > (best?.n ?? -1) ? r : best, null);
   return {
     total: stats.total, views, started, completed, failed, hints, errors,
     completedPerStart: started ? completed / started : null,
     hintsPerStart: started ? hints / started : null,
     errorsPer100Views: views ? errors / views * 100 : null,
-    journey, days, series: { all: series(null), views: series('page.view'), started: series(s), completed: series(c) },
+    journey, days, series,
     busiest, topRoute: stats.routes[0] ?? null,
   };
 }

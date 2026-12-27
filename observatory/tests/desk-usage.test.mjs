@@ -219,3 +219,47 @@ test('display folding keeps the top ten and one remainder; the hour chart has 24
   const demo = makeStatisticsDemo(7, now, 'alibi');
   assert.equal(hourSeries(demo.dimensions.hour).hours.reduce((a, b) => a + b, 0), demo.total);
 });
+
+// Exercise the actual 90-day / 64-label contract ceiling without relying on wall-clock thresholds.
+test('chart series read each daily count once regardless of project, label count or day order', () => {
+  for (const project of ['alibi', 'mdviewer']) {
+    const stats = makeStatisticsDemo(90, now, project);
+    const expected = Object.fromEntries(['all', 'views', 'started', 'completed'].map(key => [key, []]));
+    const days = stats.daily.map(r => r.day);
+    const start = project === 'alibi' ? 'puzzle.started' : 'action.requested';
+    const complete = project === 'alibi' ? 'puzzle.completed' : 'action.completed';
+    for (const d of days) {
+      const rows = stats.eventDaily.filter(r => r.day === d);
+      const count = event => rows.find(r => r.event === event).n;
+      expected.all.push(rows.reduce((sum, r) => sum + r.n, 0)); expected.views.push(count('page.view'));
+      expected.started.push(count(start)); expected.completed.push(count(complete));
+    }
+    while (stats.events.length < 64) {
+      const event = 'fixture.' + stats.events.length;
+      stats.events.push({ event, n: 0 });
+      for (const day of days) stats.eventDaily.push({ day, event, n: 0 });
+    }
+    stats.eventDaily.reverse();
+    assert.equal(assertStatistics(stats, 90, project), stats);
+    let reads = 0;
+    stats.eventDaily = stats.eventDaily.map(({ day, event, n }) => ({ get day() { reads++; return day; }, event, n }));
+    const { days: chartDays, series } = usageReading(stats);
+    assert.deepEqual(chartDays, days);
+    assert.deepEqual(series, expected);
+    assert.ok(reads <= 2 * stats.eventDaily.length, `chart rescanned rows: ${reads} day reads`);
+    reads = 0;
+    assert.equal(assertStatistics(stats, 90, project), stats);
+    assert.ok(reads <= 4 * stats.eventDaily.length, `validation rescanned rows: ${reads} day reads`);
+  }
+});
+
+test('daily and event marginal errors remain distinct when the grand total still agrees', () => {
+  const stats = makeStatisticsDemo(7, now);
+  const mismatch = (rows, message) => {
+    rows[0].n--; rows[1].n++;
+    assert.throws(() => assertStatistics(stats, 7), { name: 'TypeError', message });
+    rows[0].n++; rows[1].n--;
+  };
+  mismatch(stats.daily, 'Daily statistics disagree');
+  mismatch(stats.events, 'Event statistics disagree');
+});
