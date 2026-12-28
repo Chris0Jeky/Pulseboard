@@ -1,19 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { openDatabase } from '../src/sqlite.mjs';
+import { database } from './helpers/desk-database.mjs';
 import { readPortfolio } from '../src/portfolio.mjs';
 import { assertPortfolio } from '../public/desk-bridge.mjs';
 import { profileDatabase } from './helpers/portfolio-profile.mjs';
 
 const DAY = 86_400_000, now = Date.UTC(2026, 9, 7, 12);
 const names = ['puzzle.started', 'puzzle.completed', 'puzzle.failed'];
-function database(t) {
-  const db = openDatabase();
-  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
-  t.after(() => db.close());
-  return db;
-}
 async function insert(db, rows) {
   await db.batch(rows.map((r, i) => db.prepare('INSERT INTO events VALUES(?,?,?,?,?,?,?,?,NULL)')
     .bind(r.project ?? 'alibi', `fixture-${i}`, r.received ?? now - 1000, r.session ?? 'one',

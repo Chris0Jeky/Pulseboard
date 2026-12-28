@@ -1,15 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { openDatabase } from '../src/sqlite.mjs';
+import { database } from './helpers/desk-database.mjs';
 import { readStatistics } from '../src/statistics.mjs';
 import { assets } from '../src/assets.mjs';
 import { requestStatistics, assertStatistics, usageReading, usageQuestions, makeStatisticsDemo, foldTop, hourSeries, STATISTICS_SCHEMA, STATISTICS_LEGACY_SCHEMA, USAGE_DIMENSIONS } from '../public/desk-usage.mjs';
 const now = Date.parse('2026-09-25T12:00:00Z');
 async function reader(t, rows) {
-  const db = openDatabase();
-  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
-  t.after(() => db.close());
+  const db = database(t);
   for (const [day, event, route, release, n] of rows) await db.prepare(`INSERT INTO statistics(project,day,event,route,release,n,received)
     VALUES ('alibi',?,?,?,?,?,?)`).bind(day, event, route, release, n, now).run();
   return readStatistics(db, { days: 7, now, admitted: true });

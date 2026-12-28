@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { openDatabase } from '../src/sqlite.mjs';
+import { database } from './helpers/desk-database.mjs';
 import { readPortfolio } from '../src/portfolio.mjs';
 import { handle } from '../src/worker.mjs';
 import { assertPortfolio, makePublicPulse } from '../public/desk-bridge.mjs';
@@ -10,12 +9,6 @@ import { fraction } from '../public/desk-model.mjs';
 const DAY = 86_400_000, now = Date.UTC(2026, 9, 7, 12);
 const names = { s: 'puzzle.started', c: 'puzzle.completed', f: 'puzzle.failed' };
 const token = 'synthetic-operation-test-token-' + 'x'.repeat(32);
-function database(t) {
-  const db = openDatabase();
-  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
-  t.after(() => db.close());
-  return db;
-}
 async function seed(db, rows) {
   await db.batch(rows.map((value, i) => {
     const r = typeof value === 'string' ? { kind: value } : value;

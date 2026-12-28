@@ -1,17 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { openDatabase } from '../src/sqlite.mjs';
+import { database } from './helpers/desk-database.mjs';
 import { readProduct } from '../src/product.mjs';
 import { handle } from '../src/worker.mjs';
 import { projects } from '../src/projects.mjs';
 import * as desk from '../public/desk-product.mjs';
 import { makeProductDemo, makeProductEventsDemo } from '../public/desk-demo.mjs';
 const now = Date.parse('2026-10-12T12:00:00Z'), day = '2026-10-12';
-function database(t) {
-  const db = openDatabase(); db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
-  t.after(() => db.close()); return db;
-}
 async function seed(db, messages, { project = 'alibi', received = now } = {}) {
   await db.batch(messages.map(message => db.prepare(`INSERT INTO product_events
     (project,received,day,session,seq,name,route,release,ms,props,redacted,country,region,browser,os,device)

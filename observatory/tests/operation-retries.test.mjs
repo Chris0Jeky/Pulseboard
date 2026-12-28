@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { openDatabase } from '../src/sqlite.mjs';
+import { database } from './helpers/desk-database.mjs';
 import { readPortfolio } from '../src/portfolio.mjs';
 import { assertPortfolio } from '../public/desk-bridge.mjs';
 
@@ -11,9 +10,7 @@ const now = Date.UTC(2026, 9, 7, 12);
 const names = { start: 'puzzle.started', completed: 'puzzle.completed', failed: 'puzzle.failed' };
 
 async function operation(t, rows) {
-  const db = openDatabase();
-  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
-  t.after(() => db.close());
+  const db = database(t);
   await db.batch(rows.map((row, index) => {
     const entry = typeof row === 'string' ? { event: row } : row;
     return db.prepare(`INSERT INTO events(project,id,received,session,seq,event,route,release,value)

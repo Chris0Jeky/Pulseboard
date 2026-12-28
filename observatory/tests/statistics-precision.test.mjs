@@ -1,18 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { openDatabase } from '../src/sqlite.mjs';
+import { database } from './helpers/desk-database.mjs';
 import { handle } from '../src/worker.mjs';
 import { projects } from '../src/projects.mjs';
 import { readStatistics } from '../src/statistics.mjs';
 
 const DAY = 86_400_000;
-function database(t) {
-  const db = openDatabase();
-  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
-  t.after(() => db.close());
-  return db;
-}
 function post(project, origin = projects[project].origin) {
   return new Request(`https://collector.example/v1/collect-stat/${project}`, {
     method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },

@@ -1,16 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { openDatabase } from '../src/sqlite.mjs';
+import { database } from './helpers/desk-database.mjs';
 import { readStatistics, AGGREGATE_RETENTION_DAYS } from '../src/statistics.mjs';
 import { handle } from '../src/worker.mjs';
 
-function database(t) {
-  const db = openDatabase();
-  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
-  t.after(() => db.close());
-  return db;
-}
 
 test('aggregate reader excludes legacy rows and other days', async t => {
   const db = database(t);

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { openDatabase } from '../src/sqlite.mjs';
+import { database } from './helpers/desk-database.mjs';
 import { readPortfolio } from '../src/portfolio.mjs';
 import { buildSignals, makeHandoff, makeBrief, STALE_AFTER } from '../public/desk-model.mjs';
 import { requestPortfolio } from '../public/desk-network.mjs';
@@ -11,8 +10,7 @@ import { makeIdentifiedHandoff, previewHandoff } from '../public/desk-handoff.mj
 
 const now=Date.UTC(2026,9,7,12), names={s:'puzzle.started',c:'puzzle.completed',f:'puzzle.failed'};
 async function fixture(t, events=['c','f'],version=3){
-  const db=openDatabase(); t.after(()=>db.close());
-  db.exec(readFileSync(new URL('../schema.sql',import.meta.url),'utf8'));
+  const db = database(t);
   await db.batch(events.map((kind,i)=>db.prepare('INSERT INTO events VALUES(?,?,?,?,?,?,?,?,NULL)')
     .bind('alibi',`synthetic-${i}`,now-1000,'synthetic-session',i+1,names[kind],'puzzle','0.11.4')));
   const snapshot=assertPortfolio(await readPortfolio(db,{now,days:1,version,collectionEnabled:true,admittedProjects:['alibi']}));
