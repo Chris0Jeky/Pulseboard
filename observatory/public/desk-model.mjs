@@ -5,7 +5,9 @@ export const MIN_OUTCOMES = 20;
 export const STALE_AFTER = 30 * 60_000;
 export const sum = (xs, get = x => x) => xs.reduce((n, x) => n + get(x), 0);
 export const percent = value => value === null || !Number.isFinite(value) ? '—' : `${(value * 100).toFixed(1)}%`;
-export const count = value => Number.isFinite(value) ? new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 }).format(value) : '—';
+let countFormatter;
+export const count = value => Number.isFinite(value)
+  ? (countFormatter ??= new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 })).format(value) : '—';
 
 export function wilson(successes, total) {
   if (!Number.isSafeInteger(total) || !Number.isSafeInteger(successes) || total <= 0 || successes < 0 || successes > total) return null;
