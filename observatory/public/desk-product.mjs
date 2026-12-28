@@ -167,10 +167,10 @@ export function vitalRating(metric, p75) {
 /** Nearest-rank quantile over raw values; never a mean of quantiles. */
 export function rankQuantile(sorted, q) { return sorted.length ? sorted[Math.max(0, Math.ceil(q * sorted.length) - 1)] : null; }
 
-function flattenProps(value, prefix, out) {
-  if (Array.isArray(value)) { for (const item of value) flattenProps(item, `${prefix}[]`, out); return; }
-  if (plain(value)) { for (const [key, item] of Object.entries(value)) flattenProps(item, prefix ? `${prefix}.${key}` : key, out); return; }
-  const values = out.get(prefix); if (values) values.push(value); else out.set(prefix, [value]);
+function visitProps(value, prefix, leaf) {
+  if (Array.isArray(value)) { for (const item of value) visitProps(item, `${prefix}[]`, leaf); return; }
+  if (plain(value)) { for (const [key, item] of Object.entries(value)) visitProps(item, prefix ? `${prefix}.${key}` : key, leaf); return; }
+  leaf(prefix, value);
 }
 /** The top n rows by count, value as tie-break: a linear pass keeps only candidates, then only those are sorted. */
 function topValues(counts, n) {
@@ -183,16 +183,16 @@ function topValues(counts, n) {
  *  Computed in the browser from the rows already read; nothing leaves the tab. */
 export function propertyBreakdown(events, { top = 10, bins = 10 } = {}) {
   const keys = new Map();
-  for (const event of events) {
-    // A Map, so prop names such as constructor, toString or __proto__ are ordinary keys.
-    const flat = new Map(); flattenProps(event.props ?? {}, '', flat);
-    for (const [key, values] of flat) {
-      const entry = keys.get(key) ?? { key, present: 0, numbers: [], others: new Map() };
-      entry.present++;
-      for (const v of values) typeof v === 'number' ? entry.numbers.push(v) : entry.others.set(String(v), (entry.others.get(String(v)) ?? 0) + 1);
-      keys.set(key, entry);
-    }
-  }
+  let eventIndex = 0;
+  const record = (key, value) => {
+    let entry = keys.get(key);
+    if (!entry) { entry = { key, present: 0, lastEvent: -1, numbers: [], others: new Map() }; keys.set(key, entry); }
+    // One presence per input row, even when arrays contribute several leaves at this path.
+    if (entry.lastEvent !== eventIndex) { entry.present++; entry.lastEvent = eventIndex; }
+    if (typeof value === 'number') entry.numbers.push(value);
+    else { const label = String(value); entry.others.set(label, (entry.others.get(label) ?? 0) + 1); }
+  };
+  for (const event of events) { visitProps(event.props ?? {}, '', record); eventIndex++; }
   return [...keys.values()].sort((a, b) => b.present - a.present || a.key.localeCompare(b.key)).map(({ key, present, numbers, others }) => {
     const kind = numbers.length && others.size ? 'mixed' : numbers.length ? 'number' : [...others.keys()].every(v => v === 'true' || v === 'false') ? 'boolean' : 'string';
     const result = { key, kind, present, values: topValues(others, top), otherValues: Math.max(0, others.size - top), numeric: null };

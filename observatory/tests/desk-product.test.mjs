@@ -306,3 +306,10 @@ test('Product demos remain self-valid at epoch, UTC midnight and year 9999 for e
     }
   }
 });
+
+test('property paths contribute once per row, not once per array leaf or object identity', () => {
+  const repeated = { props: { items: [{ label: 'A' }, { label: 'B' }, { label: 'A' }] } };
+  const rows = propertyBreakdown([repeated, { props: { items: [] } }, repeated]);
+  assert.deepEqual(rows, [{ key: 'items[].label', kind: 'string', present: 2,
+    values: [{ value: 'A', n: 4 }, { value: 'B', n: 2 }], otherValues: 0, numeric: null }]);
+});
